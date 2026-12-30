@@ -26,6 +26,7 @@ MAT_SLATE = 800
 MAT_CONCRETE = 816
 MAT_BRICK = 848
 MAT_COBBLESTONE = 864
+MAT_METAL = 1088
 MAT_GRASS = 1280
 MAT_SAND = 1296
 MAT_FABRIC = 1312
@@ -1015,75 +1016,6 @@ def build_shuriken_target(
     return xml_model(name, parts)
 
 
-def build_parkour_checkpoint(
-    name: str,
-    x: float,
-    y_base: float,
-    z: float,
-    yaw_deg: float,
-    ring_color: tuple[int, int, int],
-) -> str:
-    """Checkpoint de parkour com anel Neon ('Ring') e 2 postes laterais decorativos."""
-    rad = math.radians(yaw_deg)
-    # Eixo lateral local X apos rotacao Y(yaw_deg): (cos(rad), 0, -sin(rad))
-    lx = math.cos(rad)
-    lz = -math.sin(rad)
-    offset = 4.6
-
-    post_wood = (72, 48, 34)
-    post_base = (118, 122, 128)
-    post_h = 5.2
-
-    parts = [
-        xml_part(
-            "Ring",
-            size=(0.38, 8.2, 8.2),
-            pos=(x, y_base + 0.35, z),
-            rot=(0.0, yaw_deg, 90.0),
-            color=ring_color,
-            material=MAT_NEON,
-            shape=SHAPE_CYLINDER,
-            can_collide=False,
-            transparency=0.25,
-        ),
-    ]
-    for tag, side in (("Esq", -1.0), ("Dir", 1.0)):
-        px = x + lx * offset * side
-        pz = z + lz * offset * side
-        parts.extend([
-            xml_part(
-                f"PosteBase_{tag}",
-                size=(1.1, 0.5, 1.1),
-                pos=(px, y_base + 0.25, pz),
-                rot=(0.0, yaw_deg, 0.0),
-                color=post_base,
-                material=MAT_SLATE,
-                can_collide=False,
-            ),
-            xml_part(
-                f"Poste_{tag}",
-                size=(0.55, post_h, 0.55),
-                pos=(px, y_base + 0.5 + post_h / 2.0, pz),
-                rot=(0.0, yaw_deg, 0.0),
-                color=post_wood,
-                material=MAT_WOOD,
-                can_collide=False,
-            ),
-            xml_part(
-                f"PosteTopo_{tag}",
-                size=(0.75, 0.65, 0.75),
-                pos=(px, y_base + 0.5 + post_h + 0.325, pz),
-                rot=(0.0, yaw_deg, 0.0),
-                color=ring_color,
-                material=MAT_NEON,
-                can_collide=False,
-                transparency=0.15,
-            ),
-        ])
-
-    return xml_model(name, parts)
-
-
 def build_pagoda_lookout(x: float = 112.0, y_base: float = 10.0, z: float = 12.0) -> str:
     """Pequeno mirante/pagode de madeira no topo do Plato2 para recompensar quem sobe as colinas."""
     wood_dark = (88, 56, 36)
@@ -1132,17 +1064,32 @@ def build_giant_shinobi_tree(
     rng: random.Random,
 ) -> str:
     """
-    Árvore gigante navegável (Etapa G):
+    Árvore gigante navegável (Bloco 3 — Acabamento Visual Real):
+    - Base com anel de musgo e 4 raízes radiais ancoradas ao solo
     - Tronco largo e liso (CanCollide=True) ideal para WallRun vertical
-    - Galhos largos horizontais (CanCollide=True) para JumpCharge e saltos entre galhos
-    - Copa frondosa elevada (CanCollide=False) para silhueta rica sem travar câmera
+    - Galhos largos horizontais (CanCollide=True) com escoras diagonais integradas ao tronco
+    - Copa frondosa em múltiplas camadas (CanCollide=False) para silhueta rica sem travar câmera
     branch_specs: lista de (altura_y, yaw_graus, comprimento, largura)
     """
     bark = (88, 60, 38)
-    bark_dark = (72, 48, 30)
-    leaf_colors = [(40, 102, 46), (48, 118, 52), (34, 88, 42)]
+    bark_dark = (68, 46, 28)
+    bark_rib = (78, 52, 32)
+    moss = (56, 108, 48)
+    leaf_colors = [(38, 98, 44), (48, 118, 52), (32, 84, 40), (56, 128, 58)]
 
     parts: list[str] = [
+        # Anel de musgo / terra elevada na base
+        xml_part(
+            f"BaseMusgo_{name}",
+            size=(1.1, trunk_w * 2.1, trunk_w * 2.1),
+            pos=(x, 0.55, z),
+            rot=(0.0, 0.0, 90.0),
+            color=moss,
+            material=MAT_GRASS,
+            shape=SHAPE_CYLINDER,
+            can_collide=False,
+        ),
+        # Tronco principal largo e escalável (WallRun)
         xml_part(
             f"TroncoGigante_{name}",
             size=(trunk_w, trunk_h, trunk_w),
@@ -1150,15 +1097,35 @@ def build_giant_shinobi_tree(
             color=bark,
             material=MAT_WOOD,
         ),
-        # Raízes largas na base para ancoragem visual
+        # Base reforçada do tronco
         xml_part(
             f"RaizBase_{name}",
-            size=(trunk_w + 3.2, 3.0, trunk_w + 3.2),
-            pos=(x, 1.5, z),
+            size=(trunk_w + 2.4, 3.6, trunk_w + 2.4),
+            pos=(x, 1.8, z),
             color=bark_dark,
             material=MAT_WOOD,
         ),
     ]
+
+    # 4 raízes radiais em cunha abraçando o solo
+    root_len = trunk_w * 0.95
+    root_offset = trunk_w * 0.5 + root_len * 0.42
+    for r_idx, ryaw in enumerate((0.0, 90.0, 180.0, 270.0), start=1):
+        rrad = math.radians(ryaw)
+        rx = x + math.sin(rrad) * root_offset
+        rz = z + math.cos(rrad) * root_offset
+        parts.append(
+            xml_part(
+                f"RaizRadial_{name}_{r_idx}",
+                size=(trunk_w * 0.34, 4.4, root_len),
+                pos=(rx, 2.2, rz),
+                rot=(0.0, ryaw + 180.0, 0.0),
+                color=bark_rib,
+                material=MAT_WOOD,
+                class_name="WedgePart",
+                can_collide=True,
+            )
+        )
 
     for idx, (by, yaw_deg, length, width) in enumerate(branch_specs, start=1):
         rad = math.radians(yaw_deg)
@@ -1177,37 +1144,68 @@ def build_giant_shinobi_tree(
                 can_collide=True,
             )
         )
-        # Folhagem decorativa acima da ponta do galho (sem colisão)
-        tip_x = x + dx * (trunk_w * 0.45 + length * 0.85)
-        tip_z = z + dz * (trunk_w * 0.45 + length * 0.85)
+        # Escora diagonal conectando a base do galho ao tronco (evita aspecto de tábua flutuante)
+        strut_dist = trunk_w * 0.48 + min(length * 0.24, 5.2)
         parts.append(
             xml_part(
+                f"EscoraGalho_{name}_{idx}",
+                size=(width * 0.52, 1.4, min(length * 0.45, 9.0)),
+                pos=(x + dx * strut_dist, by - 2.6, z + dz * strut_dist),
+                rot=(-32.0, yaw_deg, 0.0),
+                color=bark_dark,
+                material=MAT_WOOD,
+                can_collide=False,
+            )
+        )
+        # Folhagem decorativa em duas camadas acima da ponta do galho (sem colisão)
+        tip_x = x + dx * (trunk_w * 0.45 + length * 0.86)
+        tip_z = z + dz * (trunk_w * 0.45 + length * 0.86)
+        parts.extend([
+            xml_part(
                 f"FolhaGalho_{name}_{idx}",
-                size=(width * 2.2, 6.0, width * 2.2),
-                pos=(tip_x, by + 5.2, tip_z),
+                size=(width * 2.4, 6.4, width * 2.4),
+                pos=(tip_x, by + 5.6, tip_z),
                 color=rng.choice(leaf_colors),
                 material=MAT_GRASS,
                 shape=SHAPE_BALL,
                 can_collide=False,
-            )
-        )
+            ),
+            xml_part(
+                f"FolhaGalhoAlta_{name}_{idx}",
+                size=(width * 1.7, 4.8, width * 1.7),
+                pos=(tip_x - dx * 2.2, by + 8.4, tip_z - dz * 2.2),
+                color=rng.choice(leaf_colors),
+                material=MAT_GRASS,
+                shape=SHAPE_BALL,
+                can_collide=False,
+            ),
+        ])
 
-    # Copa principal no topo da árvore (CanCollide=False)
-    canopy_r = trunk_w * 3.6
+    # Copa principal em 5 volumes sobrepostos no topo da árvore (CanCollide=False)
+    canopy_r = trunk_w * 3.8
     parts.extend([
         xml_part(
             f"CopaCentro_{name}",
-            size=(canopy_r, canopy_r * 0.65, canopy_r),
-            pos=(x, trunk_h + canopy_r * 0.18, z),
+            size=(canopy_r, canopy_r * 0.62, canopy_r),
+            pos=(x, trunk_h + canopy_r * 0.22, z),
             color=leaf_colors[0],
             material=MAT_GRASS,
             shape=SHAPE_BALL,
             can_collide=False,
         ),
         xml_part(
+            f"CopaTopo_{name}",
+            size=(canopy_r * 0.68, canopy_r * 0.50, canopy_r * 0.68),
+            pos=(x, trunk_h + canopy_r * 0.48, z),
+            color=leaf_colors[3],
+            material=MAT_GRASS,
+            shape=SHAPE_BALL,
+            can_collide=False,
+        ),
+        xml_part(
             f"CopaNorte_{name}",
-            size=(canopy_r * 0.72, canopy_r * 0.52, canopy_r * 0.72),
-            pos=(x + canopy_r * 0.28, trunk_h + canopy_r * 0.05, z - canopy_r * 0.24),
+            size=(canopy_r * 0.74, canopy_r * 0.52, canopy_r * 0.74),
+            pos=(x + canopy_r * 0.30, trunk_h + canopy_r * 0.06, z - canopy_r * 0.24),
             color=leaf_colors[1],
             material=MAT_GRASS,
             shape=SHAPE_BALL,
@@ -1215,15 +1213,70 @@ def build_giant_shinobi_tree(
         ),
         xml_part(
             f"CopaSul_{name}",
-            size=(canopy_r * 0.7, canopy_r * 0.5, canopy_r * 0.7),
-            pos=(x - canopy_r * 0.28, trunk_h + canopy_r * 0.06, z + canopy_r * 0.22),
+            size=(canopy_r * 0.72, canopy_r * 0.50, canopy_r * 0.72),
+            pos=(x - canopy_r * 0.30, trunk_h + canopy_r * 0.06, z + canopy_r * 0.24),
             color=leaf_colors[2],
+            material=MAT_GRASS,
+            shape=SHAPE_BALL,
+            can_collide=False,
+        ),
+        xml_part(
+            f"CopaLeste_{name}",
+            size=(canopy_r * 0.64, canopy_r * 0.46, canopy_r * 0.64),
+            pos=(x - canopy_r * 0.26, trunk_h + canopy_r * 0.10, z - canopy_r * 0.26),
+            color=leaf_colors[1],
             material=MAT_GRASS,
             shape=SHAPE_BALL,
             can_collide=False,
         ),
     ])
 
+    return xml_model(name, parts)
+
+
+def build_forest_torii(name: str, x: float, z: float) -> str:
+    """Portal Torii rústico de cedro marcando a entrada da Floresta da Folha (eixo X)."""
+    cedar = (114, 62, 38)
+    cedar_dark = (78, 42, 26)
+    stone = (104, 108, 102)
+    moss = (56, 106, 48)
+    gold = (224, 184, 78)
+    amber = (255, 198, 92)
+    parts = [
+        # Bases de pedra musgosa
+        xml_part(f"{name}_BaseN", (2.6, 1.8, 2.6), (x, 0.9, z - 7.0), stone, MAT_COBBLESTONE),
+        xml_part(f"{name}_BaseS", (2.6, 1.8, 2.6), (x, 0.9, z + 7.0), stone, MAT_COBBLESTONE),
+        xml_part(f"{name}_MusgoN", (3.0, 0.5, 3.0), (x, 0.25, z - 7.0), moss, MAT_GRASS, can_collide=False),
+        xml_part(f"{name}_MusgoS", (3.0, 0.5, 3.0), (x, 0.25, z + 7.0), moss, MAT_GRASS, can_collide=False),
+        # Colunas principais (cilindros verticais)
+        xml_part(f"{name}_PilarN", (14.0, 1.6, 1.6), (x, 8.6, z - 7.0), cedar, MAT_WOOD, rot=(0, 0, 90), shape=SHAPE_CYLINDER),
+        xml_part(f"{name}_PilarS", (14.0, 1.6, 1.6), (x, 8.6, z + 7.0), cedar, MAT_WOOD, rot=(0, 0, 90), shape=SHAPE_CYLINDER),
+        # Travessas superiores (Nuki + Kasagi + cobertura escura)
+        xml_part(f"{name}_Nuki", (1.2, 1.2, 18.0), (x, 12.6, z), cedar, MAT_WOOD),
+        xml_part(f"{name}_Kasagi", (2.0, 1.4, 21.0), (x, 15.6, z), cedar_dark, MAT_WOOD),
+        xml_part(f"{name}_TelhadoTopo", (2.4, 0.7, 22.0), (x, 16.5, z), (52, 58, 54), MAT_SLATE),
+        # Placa central da Floresta da Folha
+        xml_part(f"{name}_Placa", (1.1, 2.6, 2.2), (x, 14.1, z), cedar_dark, MAT_WOOD),
+        xml_part(f"{name}_PlacaEmblema", (1.25, 1.5, 1.3), (x, 14.1, z), gold, MAT_SMOOTH_PLASTIC),
+        # Lanternas pendentes nas laterais do portal
+        xml_part(f"{name}_LanternaN", (1.1, 1.5, 1.1), (x, 11.2, z - 8.4), amber, MAT_NEON, shape=SHAPE_BALL, can_collide=False),
+        xml_part(f"{name}_LanternaS", (1.1, 1.5, 1.1), (x, 11.2, z + 8.4), amber, MAT_NEON, shape=SHAPE_BALL, can_collide=False),
+    ]
+    return xml_model(name, parts)
+
+
+def build_trail_signpost(name: str, x: float, z: float) -> str:
+    """Placa direcional de madeira no entroncamento da Floresta da Folha com o Bosque Gigante."""
+    wood = (102, 68, 40)
+    plank = (146, 108, 68)
+    stone = (112, 114, 108)
+    parts = [
+        xml_part(f"{name}_Base", (1.8, 0.6, 1.8), (x, 0.3, z), stone, MAT_COBBLESTONE),
+        xml_part(f"{name}_Poste", (0.65, 6.2, 0.65), (x, 3.4, z), wood, MAT_WOOD),
+        xml_part(f"{name}_SetaBosque", (0.35, 1.0, 3.6), (x, 5.6, z - 1.2), plank, MAT_WOOD_PLANKS),
+        xml_part(f"{name}_SetaFloresta", (3.6, 1.0, 0.35), (x - 1.2, 4.4, z), plank, MAT_WOOD_PLANKS),
+        xml_part(f"{name}_Capuz", (1.4, 0.45, 1.4), (x, 6.6, z), (58, 64, 58), MAT_SLATE),
+    ]
     return xml_model(name, parts)
 
 
@@ -1262,14 +1315,28 @@ def build_open_world_expansion(rng: random.Random) -> tuple[list[str], list[str]
     for idx, (tx, tz, th, tw, branches) in enumerate(floresta_trees, start=1):
         floresta_items.append(build_giant_shinobi_tree(f"ArvoreFloresta_{idx}", tx, tz, th, tw, branches, rng))
 
-    # Galhos-ponte ligando copas na Floresta da Folha para corrida aérea contínua
+    # Galhos-ponte ligando copas + Portal Torii + marcos de trilha + troncos caídos escaláveis
     floresta_items.extend([
+        build_forest_torii("PortalFlorestaFolha", -104.0, -6.0),
+        build_trail_signpost("PlacaEntroncamentoFloresta", -202.0, -14.5),
         xml_part("GalhoPonte_Floresta_1", (6.2, 1.6, 38), (-158, 22, -12), (88, 60, 38), MAT_WOOD, rot=(0, 38, 0)),
         xml_part("GalhoPonte_Floresta_2", (6.2, 1.6, 42), (-206, 26, -10), (88, 60, 38), MAT_WOOD, rot=(0, -52, 0)),
         xml_part("GalhoPonte_Floresta_3", (6.4, 1.6, 40), (-258, 28, -14), (88, 60, 38), MAT_WOOD, rot=(0, 44, 0)),
+        # Troncos caídos escaláveis ao lado da trilha
+        xml_part("TroncoCaido_Floresta_1", (16.0, 2.8, 2.8), (-154, 1.3, 12), (86, 58, 36), MAT_WOOD, rot=(0, 22, 0), shape=SHAPE_CYLINDER),
+        xml_part("TroncoCaido_Floresta_2", (18.0, 3.0, 3.0), (-248, 1.4, -22), (80, 54, 34), MAT_WOOD, rot=(0, -18, 0), shape=SHAPE_CYLINDER),
+        # Pedras musgosas e marcos de trilha (sem bloquear o caminho principal)
+        xml_part("RochaMusgo_1", (5.5, 3.2, 4.8), (-118, 1.6, -18), (94, 102, 92), MAT_SLATE, rot=(0, 25, 0)),
+        xml_part("RochaMusgo_2", (4.6, 2.6, 4.4), (-166, 1.3, -19), (90, 98, 88), MAT_SLATE, rot=(0, -35, 0)),
+        xml_part("RochaMusgo_3", (6.2, 3.6, 5.2), (-224, 1.8, 12), (96, 104, 94), MAT_SLATE, rot=(0, 40, 0)),
+        xml_part("RochaMusgo_4", (5.0, 2.8, 4.6), (-272, 1.4, 8), (88, 96, 86), MAT_SLATE, rot=(0, -20, 0)),
+        xml_part("MarcoPedra_1", (1.6, 3.4, 1.6), (-142, 1.7, -14), (118, 122, 114), MAT_COBBLESTONE),
+        xml_part("MarcoPedra_2", (1.6, 3.4, 1.6), (-184, 1.7, 3), (118, 122, 114), MAT_COBBLESTONE),
+        xml_part("MarcoPedra_3", (1.6, 3.4, 1.6), (-238, 1.7, -14), (118, 122, 114), MAT_COBBLESTONE),
         build_konoha_lantern("LanternaFloresta_1", -122, 0.0, -13),
         build_konoha_lantern("LanternaFloresta_2", -196, 0.0, 2),
-        build_konoha_lantern("LanternaFloresta_3", -262, 0.0, -13),
+        build_konoha_lantern("LanternaFloresta_3", -216, 0.0, -14),
+        build_konoha_lantern("LanternaFloresta_4", -262, 0.0, -13),
     ])
 
     # 2. Bosque das Árvores Gigantes (Norte-Oeste: X = -125..-325, Z = -155..-295)
@@ -1292,28 +1359,92 @@ def build_open_world_expansion(rng: random.Random) -> tuple[list[str], list[str]
         build_pagoda_lookout(-242.0, 36.8, -254.0),
     ])
 
-    # 3. Desfiladeiro das Pedras (Leste: X = 165..345, Z = -95..115)
+    # 3. Desfiladeiro das Pedras (Leste: X = 165..345, Z = -95..115) — Santuário do Guardião das Seis Vias
+    canyon_dark = (88, 82, 76)
+    canyon_mid = (114, 106, 96)
+    canyon_light = (138, 128, 114)
+    rune_cyan = (118, 224, 255)
     desfiladeiro_items: list[str] = [
-        xml_part("FalesiaLeste_1", (28, 34, 46), (218, 17, -64), (112, 102, 92), MAT_SLATE),
-        xml_part("FalesiaLeste_2", (32, 42, 52), (294, 21, -24), (104, 94, 86), MAT_SLATE),
-        xml_part("FalesiaLeste_3", (30, 36, 48), (284, 18, 66), (112, 102, 92), MAT_SLATE),
-        xml_part("PlatoDesfiladeiro_1", (26, 14, 26), (186, 7, 42), (124, 114, 100), MAT_COBBLESTONE),
-        xml_part("PlatoDesfiladeiro_2", (28, 22, 28), (238, 11, 64), (118, 108, 96), MAT_COBBLESTONE),
-        xml_part("PonteDesfiladeiro", (8.0, 1.4, 34), (212, 14.5, 52), (126, 90, 56), MAT_WOOD_PLANKS, rot=(0, 62, 0)),
-        build_konoha_lantern("LanternaDesfiladeiro_1", 174, 0.0, 6),
-        build_konoha_lantern("LanternaDesfiladeiro_2", 248, 0.0, 18),
+        # Arco rochoso de entrada do Desfiladeiro (X = 168, Z = 12)
+        xml_part("ArcoDesfiladeiroPilarN", (5.0, 18.0, 5.0), (168, 9.0, 2), canyon_dark, MAT_SLATE),
+        xml_part("ArcoDesfiladeiroPilarS", (5.0, 18.0, 5.0), (168, 9.0, 22), canyon_dark, MAT_SLATE),
+        xml_part("ArcoDesfiladeiroTopo", (6.5, 4.0, 26.0), (168, 19.0, 12), canyon_mid, MAT_SLATE),
+        # Falésias escalonadas em camadas (Norte, Leste e Sul — livres de todos os spawns)
+        xml_part("FalesiaLesteN_Base", (54, 24, 34), (218, 12, -84), canyon_dark, MAT_SLATE),
+        xml_part("FalesiaLesteN_Topo", (44, 16, 26), (218, 30, -88), canyon_mid, MAT_SLATE),
+        xml_part("FalesiaLesteFundo_Base", (34, 36, 130), (328, 18, 6), canyon_dark, MAT_SLATE),
+        xml_part("FalesiaLesteFundo_Topo", (24, 20, 108), (332, 44, 6), canyon_mid, MAT_SLATE),
+        xml_part("FalesiaLesteS_Base", (58, 26, 36), (294, 13, 88), canyon_dark, MAT_SLATE),
+        xml_part("FalesiaLesteS_Topo", (44, 16, 26), (296, 32, 92), canyon_mid, MAT_SLATE),
+        # Santuário Circular das Seis Vias sob o Boss (278, 4, 12)
+        xml_part("ArenaSeisViasBase", (0.55, 46, 46), (278, 0.28, 12), canyon_dark, MAT_COBBLESTONE, rot=(0, 0, 90), shape=SHAPE_CYLINDER),
+        xml_part("ArenaSeisViasCentro", (0.65, 34, 34), (278, 0.34, 12), canyon_light, MAT_SLATE, rot=(0, 0, 90), shape=SHAPE_CYLINDER),
+        xml_part("ArenaSeisViasRuna", (0.12, 20, 20), (278, 0.70, 12), rune_cyan, MAT_NEON, rot=(0, 0, 90), shape=SHAPE_CYLINDER, can_collide=False),
+        # 4 Obeliscos das Seis Vias cercando a arena do Boss
+        xml_part("ObeliscoSeisVias_1", (3.2, 16.0, 3.2), (256, 8.0, -10), canyon_dark, MAT_SLATE),
+        xml_part("ObeliscoSeisViasOrb_1", (2.0, 2.0, 2.0), (256, 17.5, -10), rune_cyan, MAT_NEON, shape=SHAPE_BALL, can_collide=False),
+        xml_part("ObeliscoSeisVias_2", (3.2, 16.0, 3.2), (300, 8.0, -10), canyon_dark, MAT_SLATE),
+        xml_part("ObeliscoSeisViasOrb_2", (2.0, 2.0, 2.0), (300, 17.5, -10), rune_cyan, MAT_NEON, shape=SHAPE_BALL, can_collide=False),
+        xml_part("ObeliscoSeisVias_3", (3.2, 16.0, 3.2), (256, 8.0, 34), canyon_dark, MAT_SLATE),
+        xml_part("ObeliscoSeisViasOrb_3", (2.0, 2.0, 2.0), (256, 17.5, 34), rune_cyan, MAT_NEON, shape=SHAPE_BALL, can_collide=False),
+        xml_part("ObeliscoSeisVias_4", (3.2, 16.0, 3.2), (300, 8.0, 34), canyon_dark, MAT_SLATE),
+        xml_part("ObeliscoSeisViasOrb_4", (2.0, 2.0, 2.0), (300, 17.5, 34), rune_cyan, MAT_NEON, shape=SHAPE_BALL, can_collide=False),
+        # Platôs de observação ao Sul com rampa de acesso e ponte com corrimãos e pilares
+        xml_part("PlatoDesfiladeiro_1", (24, 10, 24), (186, 5, 52), canyon_mid, MAT_COBBLESTONE),
+        xml_part("RampaPlatoDesf_1", (10, 10, 18), (186, 5, 31), canyon_light, MAT_SLATE, rot=(0, 0, 0), class_name="WedgePart"),
+        xml_part("PlatoDesfiladeiro_2", (26, 14, 26), (234, 7, 74), canyon_mid, MAT_COBBLESTONE),
+        xml_part("PonteDesfiladeiroDeck", (8.0, 1.2, 34), (210, 12.2, 63), (126, 90, 56), MAT_WOOD_PLANKS, rot=(0, 65, 0)),
+        xml_part("PonteDesfiladeiroPilar1", (2.4, 12.0, 2.4), (202, 6.0, 59), canyon_dark, MAT_SLATE),
+        xml_part("PonteDesfiladeiroPilar2", (2.4, 12.0, 2.4), (218, 6.0, 67), canyon_dark, MAT_SLATE),
+        # Rochas e lanternas guiando o jogador ao Santuário
+        xml_part("RochaDesf_1", (7.0, 4.5, 6.0), (214, 2.2, -26), canyon_mid, MAT_SLATE, rot=(0, 30, 0)),
+        xml_part("RochaDesf_2", (8.0, 5.2, 6.5), (254, 2.6, -42), canyon_dark, MAT_SLATE, rot=(0, -22, 0)),
+        build_konoha_lantern("LanternaDesfiladeiro_1", 178, 0.0, 4),
+        build_konoha_lantern("LanternaDesfiladeiro_2", 178, 0.0, 20),
+        build_konoha_lantern("LanternaDesfiladeiro_3", 242, 0.0, 4),
+        build_konoha_lantern("LanternaDesfiladeiro_4", 242, 0.0, 20),
     ]
 
-    # 4. Clareira dos Renegados (Sul: X = -120..120, Z = 170..330)
+    # 4. Clareira dos Renegados (Sul: X = -120..120, Z = 170..330) — Altar do Portador da Nove Caudas
+    ruin_stone = (108, 104, 100)
+    ruin_dark = (78, 74, 72)
+    seal_red = (168, 42, 34)
+    ember_orange = (255, 118, 38)
     clareira_items: list[str] = [
-        xml_part("ArenaRuinasBase", (0.35, 58, 58), (0, 0.18, 240), (102, 98, 94), MAT_COBBLESTONE, rot=(0, 0, 90), shape=SHAPE_CYLINDER),
-        xml_part("ColunaRuina_1", (5.5, 18, 5.5), (-34, 9, 214), (118, 114, 108), MAT_SLATE),
-        xml_part("ColunaRuina_2", (5.5, 14, 5.5), (34, 7, 214), (118, 114, 108), MAT_SLATE),
-        xml_part("ColunaRuina_3", (5.5, 22, 5.5), (-38, 11, 268), (118, 114, 108), MAT_SLATE),
-        xml_part("ColunaRuina_4", (5.5, 16, 5.5), (38, 8, 268), (118, 114, 108), MAT_SLATE),
-        xml_part("MuroRuinaSul", (48, 10, 4.2), (0, 5, 294), (98, 94, 90), MAT_COBBLESTONE),
-        xml_part("FogueiraPedra", (4.5, 1.0, 4.5), (0, 0.5, 240), (88, 84, 82), MAT_SLATE, shape=SHAPE_CYLINDER, rot=(0, 0, 90)),
-        xml_part("FogueiraBrasa", (2.4, 1.4, 2.4), (0, 1.2, 240), (255, 118, 38), MAT_NEON, shape=SHAPE_BALL, can_collide=False),
+        # Arena circular das ruínas antigas
+        xml_part("ArenaRuinasBase", (0.45, 64, 64), (0, 0.22, 244), ruin_stone, MAT_COBBLESTONE, rot=(0, 0, 90), shape=SHAPE_CYLINDER),
+        xml_part("ArenaRuinasAnel", (0.50, 46, 46), (0, 0.26, 244), ruin_dark, MAT_SLATE, rot=(0, 0, 90), shape=SHAPE_CYLINDER),
+        # 4 Colunas antigas detalhadas (base + fuste + capitel quebrado)
+        xml_part("ColunaRuinaBase_1", (7.6, 2.2, 7.6), (-36, 1.1, 212), ruin_dark, MAT_COBBLESTONE),
+        xml_part("ColunaRuina_1", (5.2, 18.0, 5.2), (-36, 11.0, 212), ruin_stone, MAT_SLATE),
+        xml_part("ColunaRuinaCap_1", (6.8, 1.8, 6.8), (-36, 20.5, 212), ruin_dark, MAT_SLATE),
+        xml_part("ColunaRuinaBase_2", (7.6, 2.2, 7.6), (36, 1.1, 212), ruin_dark, MAT_COBBLESTONE),
+        xml_part("ColunaRuina_2", (5.2, 14.0, 5.2), (36, 9.0, 212), ruin_stone, MAT_SLATE),
+        xml_part("ColunaRuinaBase_3", (7.6, 2.2, 7.6), (-40, 1.1, 272), ruin_dark, MAT_COBBLESTONE),
+        xml_part("ColunaRuina_3", (5.2, 22.0, 5.2), (-40, 13.0, 272), ruin_stone, MAT_SLATE),
+        xml_part("ColunaRuinaCap_3", (6.8, 1.8, 6.8), (-40, 24.5, 272), ruin_dark, MAT_SLATE),
+        xml_part("ColunaRuinaBase_4", (7.6, 2.2, 7.6), (40, 1.1, 272), ruin_dark, MAT_COBBLESTONE),
+        xml_part("ColunaRuina_4", (5.2, 16.0, 5.2), (40, 10.0, 272), ruin_stone, MAT_SLATE),
+        # Fogueira circular de pedra corrigida (eixo X = altura 1.0, Y/Z = diâmetro 5.6) + toras cruzadas + brasa
+        xml_part("FogueiraPedra", (1.0, 5.6, 5.6), (0, 0.5, 236), ruin_dark, MAT_COBBLESTONE, shape=SHAPE_CYLINDER, rot=(0, 0, 90)),
+        xml_part("FogueiraTora1", (3.8, 0.65, 0.65), (0, 1.1, 236), (72, 46, 28), MAT_WOOD, rot=(0, 35, 12), shape=SHAPE_CYLINDER),
+        xml_part("FogueiraTora2", (3.8, 0.65, 0.65), (0, 1.1, 236), (72, 46, 28), MAT_WOOD, rot=(0, -35, -12), shape=SHAPE_CYLINDER),
+        xml_part("FogueiraBrasa", (2.2, 1.6, 2.2), (0, 1.5, 236), ember_orange, MAT_NEON, shape=SHAPE_BALL, can_collide=False),
+        # Altar de Selamento da Nove Caudas atrás do Boss Portador (0, 4, 276)
+        xml_part("AltarKyuubiBase", (36.0, 2.2, 14.0), (0, 1.1, 294), ruin_dark, MAT_COBBLESTONE),
+        xml_part("AltarKyuubiMuro", (32.0, 11.0, 4.0), (0, 7.6, 298), ruin_stone, MAT_SLATE),
+        xml_part("AltarKyuubiToriiL", (2.2, 18.0, 2.2), (-10.0, 11.0, 292), seal_red, MAT_WOOD),
+        xml_part("AltarKyuubiToriiR", (2.2, 18.0, 2.2), (10.0, 11.0, 292), seal_red, MAT_WOOD),
+        xml_part("AltarKyuubiNuki", (26.0, 1.6, 1.8), (0, 16.5, 292), seal_red, MAT_WOOD),
+        xml_part("AltarKyuubiKasagi", (30.0, 2.2, 2.8), (0, 20.5, 292), (52, 42, 40), MAT_SLATE),
+        xml_part("AltarKyuubiSelo", (4.2, 4.2, 0.8), (0, 18.4, 292), ember_orange, MAT_NEON),
+        # 2 Braseiros flamejantes flanqueando o Altar
+        xml_part("BraseiroSulL", (2.8, 4.6, 2.8), (-16.0, 2.3, 286), ruin_dark, MAT_COBBLESTONE),
+        xml_part("BraseiroSulChamaL", (2.0, 2.0, 2.0), (-16.0, 5.4, 286), ember_orange, MAT_NEON, shape=SHAPE_BALL, can_collide=False),
+        xml_part("BraseiroSulR", (2.8, 4.6, 2.8), (16.0, 2.3, 286), ruin_dark, MAT_COBBLESTONE),
+        xml_part("BraseiroSulChamaR", (2.0, 2.0, 2.0), (16.0, 5.4, 286), ember_orange, MAT_NEON, shape=SHAPE_BALL, can_collide=False),
+        build_konoha_lantern("LanternaClareira_1", -12, 0.0, 200),
+        build_konoha_lantern("LanternaClareira_2", 12, 0.0, 200),
         build_giant_shinobi_tree("ArvoreFronteira_1", -88, 232, 52, 8.0, [(16, 75, 24, 6.2), (30, -45, 22, 5.8)], rng),
         build_giant_shinobi_tree("ArvoreFronteira_2", 88, 236, 54, 8.2, [(18, -80, 24, 6.2), (32, 45, 22, 5.8)], rng),
     ]
@@ -1321,118 +1452,15 @@ def build_open_world_expansion(rng: random.Random) -> tuple[list[str], list[str]
     return extra_ground, floresta_items, bosque_items, desfiladeiro_items, clareira_items
 
 
-def build_market_stall(name: str, x: float, z: float, yaw: float, awning_color: tuple[int, int, int]) -> str:
-    """Banca comercial shinobi coberta para lojistas em Konoha / Suna."""
-    wood = (126, 86, 52)
-    wood_dark = (88, 58, 36)
-    parts = [
-        xml_part(f"{name}_Balcao", (8.0, 2.8, 3.0), (x, 1.4, z), wood, MAT_WOOD_PLANKS, rot=(0, yaw, 0)),
-        xml_part(f"{name}_PilarL", (0.6, 7.2, 0.6), (x - 3.6, 3.6, z - 1.2), wood_dark, MAT_WOOD),
-        xml_part(f"{name}_PilarR", (0.6, 7.2, 0.6), (x + 3.6, 3.6, z - 1.2), wood_dark, MAT_WOOD),
-        xml_part(f"{name}_PilarBL", (0.6, 7.2, 0.6), (x - 3.6, 3.6, z + 1.2), wood_dark, MAT_WOOD),
-        xml_part(f"{name}_PilarBR", (0.6, 7.2, 0.6), (x + 3.6, 3.6, z + 1.2), wood_dark, MAT_WOOD),
-        xml_part(f"{name}_Toldo", (9.2, 0.8, 5.4), (x, 7.4, z), awning_color, MAT_FABRIC, rot=(8, yaw, 0)),
-        xml_part(f"{name}_Lanterna", (0.9, 1.2, 0.9), (x + 3.6, 6.2, z + 1.4), (255, 192, 86), MAT_NEON, shape=SHAPE_BALL, can_collide=False),
-    ]
-    return xml_model(name, parts)
-
-
-def build_monument_statue(name: str, x: float, z: float, yaw: float, accent_color: tuple[int, int, int]) -> str:
-    """Estátua monumental de pedra do Vale do Fim (Hashirama / Madara)."""
-    stone = (124, 126, 132)
-    stone_dark = (94, 96, 102)
-    parts = [
-        xml_part(f"{name}_Pedestal", (18, 12, 18), (x, 6, z), stone_dark, MAT_SLATE),
-        xml_part(f"{name}_Pernas", (12, 18, 10), (x, 21, z), stone, MAT_SLATE, rot=(0, yaw, 0)),
-        xml_part(f"{name}_Torso", (15, 22, 10), (x, 41, z), stone, MAT_SLATE, rot=(0, yaw, 0)),
-        xml_part(f"{name}_Ombreira", (18, 5, 12), (x, 51, z), stone_dark, MAT_SLATE, rot=(0, yaw, 0)),
-        xml_part(f"{name}_Cabeca", (9, 9, 9), (x, 58, z), stone, MAT_SLATE, rot=(0, yaw, 0)),
-        xml_part(f"{name}_SeloMao", (5, 10, 5), (x, 44, z + (7 if yaw == 0 else -7)), accent_color, MAT_SLATE, rot=(0, yaw, 0)),
-    ]
-    return xml_model(name, parts)
-
-
 def build_naruto_instances(rng: random.Random) -> tuple[list[str], list[str], list[str], list[str]]:
-    """
-    Constrói detalhamento extra da Vila da Folha + 3 Instâncias Icônicas de Naruto
-    separadas espacialmente (StreamingEnabled):
-    - Instância Vale do Fim (X = -560, Z = -20)
-    - Instância Aldeia da Areia / Sunagakure (X = 560, Z = -20)
-    - Instância Floresta da Morte / Torre Central & Ponte Tenchi (X = 0, Z = -520)
-    """
-    konoha_details: list[str] = [
-        # Avenida comercial de Konoha (Loja de Armas da Tenten + Posto de Missões + Posto de Viagem)
-        build_market_stall("LojaArmasTenten", 16.0, -20.0, 0.0, (168, 42, 48)),
-        build_market_stall("PostoMissoesKakashi", -32.0, -18.0, 0.0, (48, 104, 136)),
-        build_market_stall("PostoViagemPortao", -58.0, -19.0, 0.0, (52, 118, 78)),
-        build_sakura_tree("SakuraComercial_1", 24.0, -12.0, 1.05, 20.0),
-        build_sakura_tree("SakuraComercial_2", -24.0, -24.0, 1.1, 145.0),
-        build_konoha_lantern("LanternaComercial_1", 10.0, 0.0, -14.0),
-        build_konoha_lantern("LanternaComercial_2", -24.0, 0.0, -12.0),
-        build_konoha_lantern("LanternaComercial_3", -52.0, 0.0, -12.0),
-    ]
+    import sys
 
-    # 1. INSTÂNCIA — VALE DO FIM (X = -560, Z = -20)
-    vale_items: list[str] = [
-        xml_part("TerrenoValeDoFim", (230, 4, 230), (-560, -2, -20), (88, 96, 86), MAT_SLATE),
-        # Grande Lago navegável com WaterWalk
-        xml_part("AguaValeDoFim", (150, 1.6, 150), (-575, 0.85, -20), (42, 158, 214), MAT_SMOOTH_PLASTIC, can_collide=False, transparency=0.25),
-        # Plataforma de chegada/embarque do Barqueiro
-        xml_part("CaisValeDoFim", (34, 2.2, 44), (-496, 1.1, -20), (132, 96, 62), MAT_WOOD_PLANKS),
-        # Penhasco e Cachoeira Monumental no fundo Oeste
-        xml_part("FalesiaValeFundo", (28, 74, 190), (-654, 37, -20), (96, 98, 104), MAT_SLATE),
-        xml_part("CachoeiraValeDoFim", (6, 70, 56), (-638, 35, -20), (92, 208, 246), MAT_NEON, can_collide=False, transparency=0.22),
-        # As Duas Estátuas Monumentais (frente a frente sobre a cachoeira)
-        build_monument_statue("EstatuaHashirama", -622.0, -72.0, 0.0, (132, 134, 140)),
-        build_monument_statue("EstatuaMadara", -622.0, 32.0, 180.0, (118, 114, 124)),
-        # Ilhas de pedra para combate no meio do lago
-        xml_part("IlhaValeCentro", (26, 2.6, 26), (-575, 1.3, -20), (118, 120, 126), MAT_COBBLESTONE, shape=SHAPE_CYLINDER, rot=(0, 0, 90)),
-        build_konoha_lantern("LanternaVale_1", -490, 2.2, -36),
-        build_konoha_lantern("LanternaVale_2", -490, 2.2, -4),
-    ]
-
-    # 2. INSTÂNCIA — ALDEIA DA AREIA / SUNAGAKURE (X = 560, Z = -20)
-    sand_col = (218, 184, 116)
-    sandstone = (196, 158, 98)
-    suna_items: list[str] = [
-        xml_part("TerrenoDesertoSuna", (230, 4, 230), (560, -2, -20), sand_col, MAT_SAND),
-        # Muralha circular / paredões de arenito
-        xml_part("MuralhaSunaNorte", (190, 22, 10), (560, 11, -126), sandstone, MAT_CONCRETE),
-        xml_part("MuralhaSunaSul", (190, 22, 10), (560, 11, 86), sandstone, MAT_CONCRETE),
-        xml_part("MuralhaSunaLeste", (10, 22, 210), (664, 11, -20), sandstone, MAT_CONCRETE),
-        # Cúpulas residenciais estilo Sunagakure
-        xml_part("CupulaSuna_1", (26, 22, 26), (546, 11, -82), sandstone, MAT_CONCRETE, shape=SHAPE_BALL),
-        xml_part("CupulaSuna_2", (32, 26, 32), (618, 13, -72), (186, 148, 92), MAT_CONCRETE, shape=SHAPE_BALL),
-        xml_part("CupulaSuna_3", (28, 24, 28), (618, 12, 42), sandstone, MAT_CONCRETE, shape=SHAPE_BALL),
-        xml_part("TorreKazekage", (22, 34, 22), (636, 17, -20), (176, 138, 86), MAT_CONCRETE),
-        # Oásis do Deserto + Mercado do Mercador Nômade
-        xml_part("AguaOasisSuna", (34, 1.0, 28), (542, 0.5, 34), (48, 178, 216), MAT_SMOOTH_PLASTIC, can_collide=False, transparency=0.25),
-        build_market_stall("MercadoSuna", 518.0, -4.0, 0.0, (196, 116, 48)),
-        build_konoha_lantern("LanternaSuna_1", 502, 0.0, -34),
-        build_konoha_lantern("LanternaSuna_2", 502, 0.0, -6),
-    ]
-
-    # 3. INSTÂNCIA — FLORESTA DA MORTE / TORRE CENTRAL & PONTE TENCHI (X = 0, Z = -520)
-    floresta_morte_items: list[str] = [
-        xml_part("TerrenoFlorestaMorte", (240, 4, 240), (0, -2, -520), (54, 102, 52), MAT_GRASS),
-        # Grande Ponte Tenchi na entrada Sul da instância
-        xml_part("PonteTenchiBase", (14, 1.6, 56), (0, 2.2, -430), (124, 86, 52), MAT_WOOD_PLANKS),
-        xml_part("PonteTenchiBordaL", (1.2, 3.2, 56), (-6.8, 3.8, -430), (88, 58, 36), MAT_WOOD),
-        xml_part("PonteTenchiBordaR", (1.2, 3.2, 56), (6.8, 3.8, -430), (88, 58, 36), MAT_WOOD),
-        # Torre Central do Exame Chūnin (escalável)
-        xml_part("TorreCentralBase", (34, 26, 34), (0, 13, -530), (112, 108, 102), MAT_CONCRETE),
-        xml_part("TorreCentralMeio", (26, 22, 26), (0, 36, -530), (124, 118, 110), MAT_CONCRETE),
-        xml_part("TorreCentralTelhado", (34, 4, 34), (0, 49, -530), (62, 92, 66), MAT_SLATE),
-        # Árvores gigantes cercando a Torre Central
-        build_giant_shinobi_tree("ArvoreMorte_1", -76, -482, 58, 9.0, [(18, 70, 26, 6.4), (34, -40, 24, 6.0)], rng),
-        build_giant_shinobi_tree("ArvoreMorte_2", 76, -482, 60, 9.2, [(18, -70, 26, 6.4), (34, 40, 24, 6.0)], rng),
-        build_giant_shinobi_tree("ArvoreMorte_3", -82, -578, 62, 9.4, [(20, 120, 26, 6.4), (36, 15, 24, 6.0)], rng),
-        build_giant_shinobi_tree("ArvoreMorte_4", 82, -578, 62, 9.4, [(20, -120, 26, 6.4), (36, -15, 24, 6.0)], rng),
-        build_konoha_lantern("LanternaMorte_1", -10, 0.0, -456),
-        build_konoha_lantern("LanternaMorte_2", 10, 0.0, -456),
-    ]
-
-    return konoha_details, vale_items, suna_items, floresta_morte_items
+    try:
+        from tools import map_instances
+    except ImportError:
+        import map_instances
+    map_instances.bind_api(sys.modules[__name__])
+    return map_instances.build_naruto_instances(rng)
 
 
 def build_map_items() -> list[str]:
@@ -1533,9 +1561,10 @@ def build_map_items() -> list[str]:
         # Leste (até as elevações/colinas)
         ("TrilhaLeste1", (36, 0.2, 8), (24, 0.1, 0), (0, 0, 0)),
         ("TrilhaLeste2", (28, 0.2, 8), (52, 0.1, 4), (0, -10, 0)),
-        # Oeste (até o Portão Principal da Aldeia da Folha)
+        # Oeste (alinhada sem emenda quebrada até o Portão Principal)
         ("TrilhaOeste1", (34, 0.2, 8), (-24, 0.1, 0), (0, 0, 0)),
-        ("TrilhaOeste2", (32, 0.2, 8), (-52, 0.1, -6), (0, 12, 0)),
+        ("TrilhaOesteJuncao", (14, 0.19, 14), (-39, 0.095, -3), (0, 0, 0)),
+        ("TrilhaOeste2", (32, 0.2, 8), (-53, 0.1, -6), (0, 0, 0)),
         ("TrilhaPortaoOeste", (26, 0.2, 10), (-74, 0.1, -6), (0, 0, 0)),
         # Sudeste (ligando SpawnInicial à entrada da AreaCombate em X=19, Z=20)
         ("TrilhaAreaCombate", (5.5, 0.2, 19.0), (12.3, 0.1, 13.0), (0, 43.5, 0)),
@@ -1558,84 +1587,49 @@ def build_map_items() -> list[str]:
     for cname, csize, cpos in curb_segments:
         trail_parts.append(xml_part(cname, csize, cpos, curb_color, MAT_SLATE))
 
-    # 3. Lago Elevado / Piscina de Treinamento Shinobi e Ponte ao Norte (Z = -66)
-    # Muralha baixa de pedra (Y = 0..4), água não-colidível em Y = 3.2 com fundo em Y = 0.35
-    wall_stone = (132, 136, 140)
+    # 3. Lago Natural de Konoha e Ponte Japonesa ao Norte (Z = -66) — sem muros altos de piscina de teste
+    shore_stone = (118, 122, 118)
+    shore_moss = (64, 116, 56)
     pond_parts = [
-        # Fundo de areia visível sob a água
+        # Fundo de areia natural visível sob a água
         xml_part(
             "FundoLago",
-            size=(46, 0.35, 28),
-            pos=(4, 0.175, -66),
-            color=(172, 148, 108),
+            size=(46, 0.25, 28),
+            pos=(4, 0.125, -66),
+            color=(158, 138, 102),
             material=MAT_SAND,
         ),
-        # Água para WaterWalk: CanCollide = False, superfície superior em Y = 3.2
+        # Água natural para WaterWalk: CanCollide = False, superfície em Y = 1.05
         xml_part(
             "AguaLago",
-            size=(44, 3.0, 26),
-            pos=(4, 1.7, -66),
-            color=(56, 168, 220),
+            size=(44, 0.9, 26),
+            pos=(4, 0.6, -66),
+            color=(46, 158, 212),
             material=MAT_SMOOTH_PLASTIC,
             can_collide=False,
-            transparency=0.25,
+            transparency=0.22,
         ),
-        # Muralhas de contenção da represa (Y = 0..4.0)
-        xml_part("MuralhaLagoNorte", (49, 4.0, 2.5), (4, 2.0, -80.25), wall_stone, MAT_SLATE),
-        xml_part("MuralhaLagoSul", (49, 4.0, 2.5), (4, 2.0, -51.75), wall_stone, MAT_SLATE),
-        xml_part("MuralhaLagoOeste", (2.5, 4.0, 26.0), (-19.25, 2.0, -66.0), wall_stone, MAT_SLATE),
-        xml_part("MuralhaLagoLeste", (2.5, 4.0, 26.0), (27.25, 2.0, -66.0), wall_stone, MAT_SLATE),
-        # Rampas de entrada/saída do lago (lado Oeste e Leste da muralha Sul)
-        # Externas: sobem de Y=0 até Y=4.0 encostando em Z=-50.5 (rot Y=180 aponta parede alta para -Z)
-        xml_part(
-            "RampaLagoExtOeste",
-            size=(6, 4.0, 8),
-            pos=(-10, 2.0, -46.5),
-            rot=(0, 180, 0),
-            color=trail_color,
-            material=MAT_SAND,
-            class_name="WedgePart",
-        ),
-        xml_part(
-            "RampaLagoExtLeste",
-            size=(6, 4.0, 8),
-            pos=(18, 2.0, -46.5),
-            rot=(0, 180, 0),
-            color=trail_color,
-            material=MAT_SAND,
-            class_name="WedgePart",
-        ),
-        # Internas: descem de Z=-53.0 (Y=4.0) até o fundo do lago em Z=-59.0 (Y=0.35)
-        xml_part(
-            "RampaLagoIntOeste",
-            size=(6, 3.65, 6),
-            pos=(-10, 2.175, -56.0),
-            rot=(0, 0, 0),
-            color=(172, 148, 108),
-            material=MAT_SAND,
-            class_name="WedgePart",
-        ),
-        xml_part(
-            "RampaLagoIntLeste",
-            size=(6, 3.65, 6),
-            pos=(18, 2.175, -56.0),
-            rot=(0, 0, 0),
-            color=(172, 148, 108),
-            material=MAT_SAND,
-            class_name="WedgePart",
-        ),
-        # Ponte de madeira atravessando o lago (centro em Y = 4.2, topo em Y = 4.6)
+        # Margens baixas naturais de pedra/musgo (altura suave de 1.1 stud em vez de muros de 4 studs)
+        xml_part("MargemLagoNorte", (48, 1.1, 2.2), (4, 0.55, -80.0), shore_stone, MAT_COBBLESTONE),
+        xml_part("MargemLagoSul", (48, 1.1, 2.2), (4, 0.55, -52.0), shore_stone, MAT_COBBLESTONE),
+        xml_part("MargemLagoOeste", (2.2, 1.1, 26.0), (-19.0, 0.55, -66.0), shore_stone, MAT_COBBLESTONE),
+        xml_part("MargemLagoLeste", (2.2, 1.1, 26.0), (27.0, 0.55, -66.0), shore_stone, MAT_COBBLESTONE),
+        xml_part("PedraMargem_1", (4.5, 2.0, 4.0), (-17.5, 0.9, -53.5), shore_stone, MAT_SLATE, rot=(0, 22, 0)),
+        xml_part("PedraMargem_2", (5.0, 2.2, 4.2), (25.5, 1.0, -78.5), shore_stone, MAT_SLATE, rot=(0, -30, 0)),
+        xml_part("PedraMargem_3", (3.8, 1.6, 3.6), (-18.0, 0.7, -77.0), shore_moss, MAT_GRASS, rot=(0, 15, 0)),
+        xml_part("PedraMargem_4", (4.2, 1.8, 3.8), (26.0, 0.8, -54.0), shore_moss, MAT_GRASS, rot=(0, -18, 0)),
+        # Ponte japonesa baixa atravessando o lago (centro em Y = 2.4, topo em Y = 2.8)
         xml_part(
             "PonteTabuleiro",
             size=(8, 0.8, 31),
-            pos=(4, 4.2, -66),
+            pos=(4, 2.4, -66),
             color=(138, 96, 62),
             material=MAT_WOOD_PLANKS,
         ),
         xml_part(
             "PonteRampaSul",
-            size=(8, 4.6, 10),
-            pos=(4, 2.3, -45.5),
+            size=(8, 2.8, 7),
+            pos=(4, 1.4, -47.0),
             rot=(0, 180, 0),
             color=(138, 96, 62),
             material=MAT_WOOD_PLANKS,
@@ -1643,18 +1637,18 @@ def build_map_items() -> list[str]:
         ),
         xml_part(
             "PonteRampaNorte",
-            size=(8, 4.6, 10),
-            pos=(4, 2.3, -86.5),
+            size=(8, 2.8, 7),
+            pos=(4, 1.4, -85.0),
             rot=(0, 0, 0),
             color=(138, 96, 62),
             material=MAT_WOOD_PLANKS,
             class_name="WedgePart",
         ),
         # Corrimãos laterais da ponte em vermelho-laca tradicional japonês
-        xml_part("CorrimaoEsq", (0.5, 2.0, 31), (0.25, 5.6, -66), (178, 38, 34), MAT_WOOD),
-        xml_part("CorrimaoDir", (0.5, 2.0, 31), (7.75, 5.6, -66), (178, 38, 34), MAT_WOOD),
-        xml_part("CorrimaoTopoEsq", (0.7, 0.3, 31.4), (0.25, 6.7, -66), (56, 36, 26), MAT_WOOD),
-        xml_part("CorrimaoTopoDir", (0.7, 0.3, 31.4), (7.75, 6.7, -66), (56, 36, 26), MAT_WOOD),
+        xml_part("CorrimaoEsq", (0.5, 2.0, 31), (0.25, 3.8, -66), (178, 38, 34), MAT_WOOD),
+        xml_part("CorrimaoDir", (0.5, 2.0, 31), (7.75, 3.8, -66), (178, 38, 34), MAT_WOOD),
+        xml_part("CorrimaoTopoEsq", (0.7, 0.3, 31.4), (0.25, 4.9, -66), (56, 36, 26), MAT_WOOD),
+        xml_part("CorrimaoTopoDir", (0.7, 0.3, 31.4), (7.75, 4.9, -66), (56, 36, 26), MAT_WOOD),
     ]
     # 4 Postes vermelhos com lanternas âmbar nas 4 pontas da ponte
     bridge_corners = [
@@ -1665,102 +1659,68 @@ def build_map_items() -> list[str]:
     ]
     for btag, bx, bz in bridge_corners:
         pond_parts.extend([
-            xml_part(f"PostePonte_{btag}", (0.85, 3.8, 0.85), (bx, 6.5, bz), (178, 38, 34), MAT_WOOD),
-            xml_part(f"LanternaPonte_{btag}", (0.95, 1.05, 0.95), (bx, 8.9, bz), (255, 198, 88), MAT_NEON),
-            xml_part(f"TampaPonte_{btag}", (1.35, 0.35, 1.35), (bx, 9.6, bz), (56, 36, 26), MAT_WOOD),
+            xml_part(f"PostePonte_{btag}", (0.85, 3.8, 0.85), (bx, 4.7, bz), (178, 38, 34), MAT_WOOD),
+            xml_part(f"LanternaPonte_{btag}", (0.95, 1.05, 0.95), (bx, 7.1, bz), (255, 198, 88), MAT_NEON),
+            xml_part(f"TampaPonte_{btag}", (1.35, 0.35, 1.35), (bx, 7.8, bz), (56, 36, 26), MAT_WOOD),
         ])
 
-    # 4. Elevações / Colinas em degraus com rampas ao Leste (para testar corrida e pulo)
+    # 4. Colina do Mirante de Konoha (Leste): terraços de pedra/grama + escadarias japonesas + Mirante Pagode
     hill_color_1 = (78, 140, 66)
     hill_color_2 = (70, 132, 60)
+    terrace_stone = (126, 124, 118)
+    step_stone = (154, 150, 142)
     elevation_parts = [
-        # Primeiro platô (altura 5)
-        xml_part("Plato1", (36, 5, 44), (84, 2.5, 6), hill_color_1, MAT_GRASS),
-        # Rampa de subida para o platô 1 (WedgePart tem parede alta em +Z; rot Y=+90 aponta para +X)
-        xml_part(
-            "RampaPlato1",
-            size=(12, 5, 16),
-            pos=(58, 2.5, 6),
-            rot=(0, 90, 0),
-            color=trail_color,
-            material=MAT_SAND,
-            class_name="WedgePart",
-        ),
-        # Segundo platô (altura 10)
-        xml_part("Plato2", (26, 10, 28), (110, 5.0, 12), hill_color_2, MAT_GRASS),
-        xml_part(
-            "RampaPlato2",
-            size=(10, 5, 14),
-            pos=(90, 7.5, 12),
-            rot=(0, 90, 0),
-            color=trail_color,
-            material=MAT_SAND,
-            class_name="WedgePart",
-        ),
-        # Degraus/plataformas de pedra para testar pulo ao lado do platô
-        xml_part("DegrauPedra1", (7, 2.5, 7), (72, 1.25, -24), (135, 138, 142), MAT_SLATE),
-        xml_part("DegrauPedra2", (7, 5.0, 7), (82, 2.5, -24), (135, 138, 142), MAT_SLATE),
-        xml_part("DegrauPedra3", (7, 7.5, 7), (92, 3.75, -24), (135, 138, 142), MAT_SLATE),
+        # 1º Terraço (base de arrimo em pedra + gramado no topo em Y = 5.0)
+        xml_part("Terraco1MuroPedra", (36.8, 4.2, 44.8), (84, 2.1, 6), terrace_stone, MAT_COBBLESTONE),
+        xml_part("Plato1", (36, 0.9, 44), (84, 4.55, 6), hill_color_1, MAT_GRASS),
+        xml_part("CaminhoTerraco1", (28, 0.16, 8.5), (78, 5.08, 9), step_stone, MAT_COBBLESTONE),
+        # Muretas laterais da 1ª escadaria de pedra (X = 56..66, Z = 6)
+        xml_part("Escada1MuretaN", (11.0, 5.8, 1.2), (61.0, 2.9, 1.2), terrace_stone, MAT_COBBLESTONE),
+        xml_part("Escada1MuretaS", (11.0, 5.8, 1.2), (61.0, 2.9, 10.8), terrace_stone, MAT_COBBLESTONE),
+        # 2º Terraço (base de arrimo em pedra + gramado no topo em Y = 10.0)
+        xml_part("Terraco2MuroPedra", (26.8, 4.2, 28.8), (110, 7.1, 12), terrace_stone, MAT_COBBLESTONE),
+        xml_part("Plato2", (26, 0.9, 28), (110, 9.55, 12), hill_color_2, MAT_GRASS),
+        xml_part("PatioMirantePedra", (18, 0.18, 18), (112, 10.09, 12), step_stone, MAT_COBBLESTONE),
+        # Muretas laterais da 2ª escadaria de pedra (X = 87..97, Z = 12)
+        xml_part("Escada2MuretaN", (11.0, 5.8, 1.2), (92.0, 7.9, 7.6), terrace_stone, MAT_COBBLESTONE),
+        xml_part("Escada2MuretaS", (11.0, 5.8, 1.2), (92.0, 7.9, 16.4), terrace_stone, MAT_COBBLESTONE),
+        # Lanternas guiando a subida até o Mirante
+        build_konoha_lantern("LanternaColina_1", 55.0, 0.0, 1.2),
+        build_konoha_lantern("LanternaColina_2", 55.0, 0.0, 10.8),
+        build_konoha_lantern("LanternaColina_3", 86.0, 5.0, 7.6),
+        build_konoha_lantern("LanternaColina_4", 86.0, 5.0, 16.4),
         # Mirante/Pagode de madeira no topo do Plato2 (Y = 10)
         build_pagoda_lookout(112.0, 10.0, 12.0),
     ]
+    # Degraus de pedra suaves (1ª escada: Y = 0 -> 5.0; 2ª escada: Y = 5.0 -> 10.0)
+    for st in range(1, 9):
+        h1 = st * (5.0 / 8.0)
+        elevation_parts.append(
+            xml_part(f"EscadaColina1_{st}", (1.35, h1, 8.4), (55.5 + st * 1.25, h1 * 0.5, 6.0), step_stone, MAT_COBBLESTONE)
+        )
+        elevation_parts.append(
+            xml_part(f"EscadaColina2_{st}", (1.35, h1, 7.6), (86.5 + st * 1.25, 5.0 + h1 * 0.5, 12.0), step_stone, MAT_COBBLESTONE)
+        )
 
-    # 5. Obstáculos naturais no Bosque Oeste (tronco caído para pular + clareira)
-    west_props = [
-        xml_part(
-            "TroncoCaido",
-            size=(12, 2.2, 2.2),
-            pos=(-46, 1.1, -6),
-            rot=(0, 82, 0),
-            color=(102, 72, 46),
-            material=MAT_WOOD,
-            shape=SHAPE_CYLINDER,
-        ),
-    ]
+    # 5. Detalhes do Bosque (removido TroncoCaido que estava atravessado na rua principal de Konoha)
+    west_props: list[str] = []
 
-    # 5B. Arena de Treinamento de Escalada, Wall-Jump e Ledge Vault ao Sul (Z = +28 até +95)
-    arena_stone = (128, 132, 138)
-    arena_wood = (138, 96, 60)
-    arena_dark_wood = (104, 70, 44)
+    # 5B. Bairro Residencial Sul & Bosque de Treino de Konoha (substitui os blocos cinzas de teste da ArenaEscalada)
     arena_climbing_parts = [
-        # Pátio de areia batida da arena
-        xml_part(
-            "PatioArenaEscalada",
-            size=(76, 0.2, 68),
-            pos=(0, 0.1, 62),
-            color=(172, 144, 104),
-            material=MAT_SAND,
-        ),
-        # --- Torre / Muralha de Escalada em Madeira e Pedra (altura 26, largura 22) ---
-        # Face frontal lisa em Z = 72 para WallRun contínuo até LedgeVault no topo (Y = 26.6)
-        xml_part("TorreEscaladaBasePedra", (22, 8, 12), (0, 4.0, 78), arena_stone, MAT_SLATE),
-        xml_part("TorreEscaladaCorpoMadeira", (22, 18, 12), (0, 17.0, 78), arena_wood, MAT_WOOD_PLANKS),
-        xml_part("TorreEscaladaTopo", (22, 0.6, 12), (0, 26.3, 78), (154, 114, 74), MAT_WOOD_PLANKS),
-        # Pilares decorativos na borda traseira do topo (Z = 83)
-        xml_part("TorrePosteEsq", (1.4, 5.0, 1.4), (-8, 29.1, 83), arena_dark_wood, MAT_WOOD),
-        xml_part("TorrePosteDir", (1.4, 5.0, 1.4), (8, 29.1, 83), arena_dark_wood, MAT_WOOD),
-        xml_part("TorreVigaTopo", (19, 1.2, 1.6), (0, 31.8, 83), (168, 52, 44), MAT_WOOD),
-        # --- Corredor de Wall-Jump (duas paredes paralelas separadas por 14 studs, altura 28) ---
-        xml_part("CorredorParedeOeste", (3, 28, 22), (18.5, 14.0, 55), arena_stone, MAT_SLATE),
-        xml_part("CorredorParedeLeste", (3, 28, 22), (35.5, 14.0, 55), arena_stone, MAT_SLATE),
-        # Faixas de madeira nas faces externas das paredes (estética ninja sem afetar o vão interno)
-        xml_part("CorredorMolduraOeste", (0.4, 28, 22), (16.8, 14.0, 55), arena_wood, MAT_WOOD_PLANKS),
-        xml_part("CorredorMolduraLeste", (0.4, 28, 22), (37.2, 14.0, 55), arena_wood, MAT_WOOD_PLANKS),
-        # Plataforma alta no topo do corredor (Y = 28.0)
-        xml_part("PlataformaTopoWallJump", (20, 1.2, 10), (27.0, 27.4, 71.0), arena_wood, MAT_WOOD_PLANKS),
-        # Passarela conectando o topo do corredor de Wall-Jump ao topo da Torre de Escalada
-        xml_part("PassarelaElevada", (7, 0.8, 6), (14.0, 26.8, 74.0), arena_wood, MAT_WOOD_PLANKS),
-        # --- Sequência de Pilares / Beiradas de Ledge Vault (alturas 4, 7 e 10 studs) ---
-        xml_part("PilarVault_4", (8, 4.0, 6), (-24, 2.0, 38), arena_stone, MAT_SLATE),
-        xml_part("PilarVault_4_Topo", (8, 0.4, 6), (-24, 4.2, 38), arena_wood, MAT_WOOD_PLANKS),
-        xml_part("PilarVault_7", (8, 7.0, 6), (-24, 3.5, 48), arena_stone, MAT_SLATE),
-        xml_part("PilarVault_7_Topo", (8, 0.4, 6), (-24, 7.2, 48), arena_wood, MAT_WOOD_PLANKS),
-        xml_part("PilarVault_10", (8, 10.0, 6), (-24, 5.0, 58), arena_stone, MAT_SLATE),
-        xml_part("PilarVault_10_Topo", (8, 0.4, 6), (-24, 10.2, 58), arena_wood, MAT_WOOD_PLANKS),
-        # --- Árvores Gigantes de Treinamento (tronco reto ~28 studs + plataformas nos galhos) ---
-        build_training_giant_tree("ArvoreTreinoGigante_1", -26.0, 78.0, trunk_h=28.0, platform_angle_deg=25.0),
-        build_training_giant_tree("ArvoreTreinoGigante_2", -14.0, 90.0, trunk_h=29.0, platform_angle_deg=-35.0),
-        build_training_giant_tree("ArvoreTreinoGigante_3", 22.0, 86.0, trunk_h=28.0, platform_angle_deg=155.0),
+        # Calçamento sul conectando a Praça ao bairro sul e às árvores de treino
+        xml_part("PracaBairroSul", (54, 0.18, 44), (0, 0.09, 58), (166, 158, 144), MAT_COBBLESTONE),
+        # 2 Casas tradicionais de Konoha escaláveis (integradas ao percurso de Parkour de telhados!)
+        build_konoha_house("CasaKonoha_Sul1", -24.0, 58.0, width=16.0, depth=14.0, height=14.0, roof_color=(52, 88, 62), door_side="E"),
+        build_konoha_house("CasaKonoha_Sul2", 24.0, 62.0, width=16.0, depth=14.0, height=14.0, roof_color=(156, 78, 56), door_side="W"),
+        # Lanternas e paisagismo do pátio sul
+        build_konoha_lantern("LanternaSul_1", -10.0, 0.0, 44.0),
+        build_konoha_lantern("LanternaSul_2", 10.0, 0.0, 44.0),
+        build_konoha_lantern("LanternaSul_3", -10.0, 0.0, 72.0),
+        build_konoha_lantern("LanternaSul_4", 10.0, 0.0, 72.0),
+        # Árvores gigantes naturais de treino ao fundo Sul
+        build_training_giant_tree("ArvoreTreinoGigante_1", -26.0, 84.0, trunk_h=28.0, platform_angle_deg=25.0),
+        build_training_giant_tree("ArvoreTreinoGigante_2", 0.0, 92.0, trunk_h=29.0, platform_angle_deg=-35.0),
+        build_training_giant_tree("ArvoreTreinoGigante_3", 24.0, 86.0, trunk_h=28.0, platform_angle_deg=155.0),
     ]
 
     # 5C. Área de Combate Taijutsu (Dojo ao Ar Livre) centrada em X = 32, Z = 26
@@ -1850,9 +1810,9 @@ def build_map_items() -> list[str]:
     vila_konoha_items = [
         build_konoha_gate(),
         build_ichiraku_ramen(-22.0, 16.0),
-        build_konoha_house("CasaKonoha_1", -40.0, -28.0, width=18.0, depth=14.0, height=14.0, roof_color=(52, 88, 62), door_side="S"),
+        build_konoha_house("CasaKonoha_1", -42.0, -35.0, width=18.0, depth=14.0, height=14.0, roof_color=(52, 88, 62), door_side="S"),
         build_konoha_house("CasaKonoha_2", -42.0, 26.0, width=14.0, depth=12.0, height=13.0, roof_color=(156, 78, 56), door_side="N"),
-        build_konoha_house("CasaKonoha_3", 34.0, -28.0, width=16.0, depth=14.0, height=14.0, roof_color=(52, 88, 62), door_side="S"),
+        build_konoha_house("CasaKonoha_3", 36.0, -34.0, width=16.0, depth=14.0, height=14.0, roof_color=(52, 88, 62), door_side="S"),
         build_hokage_tower(-38.0, -62.0),
     ]
 
@@ -1868,26 +1828,6 @@ def build_map_items() -> list[str]:
         build_shuriken_target("ShurikenTarget_3", 52.5, 35.5, target_y=4.6, yaw_deg=-24.0, disc_diameter=3.8),
         build_shuriken_target("ShurikenTarget_4", 57.5, 19.5, target_y=10.5, yaw_deg=14.0, disc_diameter=4.2),
         build_shuriken_target("ShurikenTarget_5", 57.5, 32.5, target_y=12.2, yaw_deg=-14.0, disc_diameter=4.2),
-    ]
-
-    # 5G. Percurso de Parkour Cronometrado (Praça -> ArenaEscalada -> Plataformas -> AguaLago -> Ponte Norte)
-    parkour_plank = (146, 106, 68)
-    parkour_trim = (56, 178, 212)
-    parkour_items = [
-        # Plataformas aéreas conectando o topo do corredor de Wall-Jump (27, 28, 71) ao telhado da CasaKonoha_3 (34, 15.8, -28)
-        xml_part("PlataformaParkour_1", (10.0, 0.8, 10.0), (44.0, 22.0, 48.0), parkour_plank, MAT_WOOD_PLANKS),
-        xml_part("PlataformaParkour_1_Friso", (10.4, 0.25, 10.4), (44.0, 21.55, 48.0), parkour_trim, MAT_NEON),
-        xml_part("PlataformaParkour_2", (10.0, 0.8, 10.0), (60.0, 16.5, 22.0), parkour_plank, MAT_WOOD_PLANKS),
-        xml_part("PlataformaParkour_2_Friso", (10.4, 0.25, 10.4), (60.0, 16.05, 22.0), parkour_trim, MAT_NEON),
-        xml_part("PlataformaParkour_3", (11.0, 0.8, 11.0), (50.0, 17.1, -4.0), parkour_plank, MAT_WOOD_PLANKS),
-        xml_part("PlataformaParkour_3_Friso", (11.4, 0.25, 11.4), (50.0, 16.65, -4.0), parkour_trim, MAT_NEON),
-        # 6 Checkpoints (0 = Início verde, 1..4 = Ciano, 5 = Chegada dourada)
-        build_parkour_checkpoint("ParkourCP_0", 0.0, 0.2, 16.0, 0.0, (62, 232, 122)),
-        build_parkour_checkpoint("ParkourCP_1", -24.0, 10.4, 58.0, 0.0, (48, 212, 255)),
-        build_parkour_checkpoint("ParkourCP_2", 27.0, 28.0, 71.0, 25.0, (48, 212, 255)),
-        build_parkour_checkpoint("ParkourCP_3", 50.0, 17.5, -4.0, -25.0, (48, 212, 255)),
-        build_parkour_checkpoint("ParkourCP_4", 17.0, 3.2, -66.0, -20.0, (48, 212, 255)),
-        build_parkour_checkpoint("ParkourCP_5", 4.0, 0.2, -95.0, 0.0, (255, 200, 62)),
     ]
 
     # 6. Árvores espalhadas (mantendo a clareira central, trilhas, lago, colinas, arena e construções de Konoha livres)
@@ -1942,10 +1882,8 @@ def build_map_items() -> list[str]:
             return False
         return True
 
-    # Cerejeiras (Sakura) pontuando a praça central e as margens do lago
+    # Cerejeiras (Sakura) pontuando a praça e as margens do lago (removidas as 2 que colidiam com a Avenida Comercial)
     sakura_spots = [
-        (-16.0, -15.0, 0.92, 18.0),
-        (15.0, -15.0, 0.95, 72.0),
         (-11.0, 21.0, 0.88, 130.0),
         (-24.0, -44.0, 1.05, 45.0),
         (33.0, -52.0, 1.02, 210.0),
@@ -1980,10 +1918,8 @@ def build_map_items() -> list[str]:
         tree_idx += 1
         trees.append(build_tree(f"Arvore_{tree_idx}", x, z, rng.uniform(0.85, 1.35), rng.uniform(0, 360), rng))
 
-    # 7. Pedras decorativas pelo mapa (sem sobrepor construções, portão, Torii ou pagode)
+    # 7. Pedras decorativas pelo mapa (removidas as 2 que colidiam com a Avenida Comercial)
     rock_spots = [
-        (-23, 0, -14, 4.5, 2.8, 4.0, 25),
-        (21, 0, -14, 4.5, 2.8, 4.0, 15),
         (-56, 0, 10, 5.2, 3.0, 4.6, 40),
         (-56, 0, -26, 6.2, 4.0, 5.4, 12),
         (-56, 0, 42, 5.8, 3.2, 5.0, 50),
@@ -2031,7 +1967,6 @@ def build_map_items() -> list[str]:
                 xml_folder("ArenaEscalada", arena_climbing_parts),
                 xml_folder("AreaCombate", combat_area_parts),
                 xml_folder("AlvosShuriken", shuriken_targets_items),
-                xml_folder("PercursoParkour", parkour_items),
                 xml_folder("Elevacoes", elevation_parts),
                 xml_folder("DetalhesBosque", west_props),
                 xml_folder("Arvores", trees),
@@ -2149,6 +2084,11 @@ def build_rbxlx() -> str:
         server_scripts.append(
             xml_script("Script", "WorldNpcsServer", world_npcs_server_path)
         )
+    quest_server_path = SRC / "ServerScriptService" / "QuestServer.server.luau"
+    if quest_server_path.exists():
+        server_scripts.append(
+            xml_script("Script", "QuestServer", quest_server_path)
+        )
     server_scripts_xml = "\n\t\t".join(server_scripts)
 
     starter_player_scripts = [
@@ -2199,22 +2139,15 @@ def build_rbxlx() -> str:
         )
     else:
         print(f"Aviso: {lock_on_path} ainda nao existe; LockOnController sera incluido no proximo build.")
-    parkour_controller_path = SRC / "StarterPlayer" / "StarterPlayerScripts" / "ParkourController.client.luau"
-    if parkour_controller_path.exists():
-        starter_player_scripts.append(
-            xml_script("LocalScript", "ParkourController", parkour_controller_path)
-        )
-    else:
-        print(f"Aviso: {parkour_controller_path} ainda nao existe; ParkourController sera incluido no proximo build.")
     jutsu_controller_path = SRC / "StarterPlayer" / "StarterPlayerScripts" / "JutsuController.client.luau"
     if jutsu_controller_path.exists():
         starter_player_scripts.append(
             xml_script("LocalScript", "JutsuController", jutsu_controller_path)
         )
-    g2_mission_ui_path = SRC / "StarterPlayer" / "StarterPlayerScripts" / "G2MissionUI.client.luau"
-    if g2_mission_ui_path.exists():
+    quest_tracker_path = SRC / "StarterPlayer" / "StarterPlayerScripts" / "QuestTrackerHUD.client.luau"
+    if quest_tracker_path.exists():
         starter_player_scripts.append(
-            xml_script("LocalScript", "G2MissionUI", g2_mission_ui_path)
+            xml_script("LocalScript", "QuestTrackerHUD", quest_tracker_path)
         )
     world_env_client_path = SRC / "StarterPlayer" / "StarterPlayerScripts" / "WorldEnvironmentController.client.luau"
     if world_env_client_path.exists():

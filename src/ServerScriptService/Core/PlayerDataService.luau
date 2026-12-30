@@ -139,6 +139,10 @@ local function syncPlayerAttributes(player: Player, profile: PlayerProfile)
 	if okPity then
 		player:SetAttribute("PityCountersJson", pityJson)
 	end
+	local okActiveQuests, activeQuestsJson = pcall(HttpService.JSONEncode, HttpService, rpg.ActiveQuests)
+	if okActiveQuests then
+		player:SetAttribute("ActiveQuestsJson", activeQuestsJson)
+	end
 end
 
 local function flushPlayTime(state: SessionState)

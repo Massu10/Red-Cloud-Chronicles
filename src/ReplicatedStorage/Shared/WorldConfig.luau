@@ -37,19 +37,6 @@ export type RyoShopItem = {
 	ShopCategory: "Armas" | "Ichiraku" | "Suna",
 }
 
-export type WorldMissionConfig = {
-	Id: string,
-	Rank: "C" | "B" | "A" | "S",
-	GiverId: string,
-	Name: string,
-	Desc: string,
-	GoalKey: string,
-	Goal: number,
-	MinLevel: number,
-	Xp: number,
-	Ryo: number,
-}
-
 export type EnemyPresetConfig = {
 	Id: string,
 	Name: string,
@@ -85,6 +72,41 @@ WorldConfig.WeatherOrder = {
 	"ChuvaLeve",
 	"Neblina",
 } :: { WeatherId }
+
+-- Bloco 6A: Impacto mecânico real do Clima no combate elemental (validado no servidor)
+WorldConfig.WeatherCombatEffects = {
+	Ensolarado = {
+		Label = "Sol Forte (+12% Katon)",
+		ElementMultipliers = { Katon = 1.12 },
+	},
+	FolhasVento = {
+		Label = "Ventania (+15% Futon)",
+		ElementMultipliers = { Futon = 1.15 },
+	},
+	Nublado = {
+		Label = "Céu Nublado (+10% Doton)",
+		ElementMultipliers = { Doton = 1.10 },
+	},
+	ChuvaLeve = {
+		Label = "Chuva (+15% Suiton/Raiton, -8% Katon)",
+		ElementMultipliers = { Suiton = 1.15, Raiton = 1.15, Katon = 0.92 },
+	},
+	Neblina = {
+		Label = "Névoa Densa (+15% Inton/Suiton)",
+		ElementMultipliers = { Inton = 1.15, Suiton = 1.12 },
+	},
+}
+
+function WorldConfig.GetWeatherElementMultiplier(weather: string?, element: string?): number
+	if typeof(weather) ~= "string" or typeof(element) ~= "string" then
+		return 1.0
+	end
+	local eff = (WorldConfig.WeatherCombatEffects :: any)[weather]
+	if eff and eff.ElementMultipliers and eff.ElementMultipliers[element] then
+		return eff.ElementMultipliers[element]
+	end
+	return 1.0
+end
 
 -- Regiões do Mundo Aberto (ordenadas com Priority para sub-regiões)
 WorldConfig.Regions = {
@@ -139,11 +161,11 @@ WorldConfig.Regions = {
 	{
 		Id = "DesfiladeiroPedras",
 		Name = "Desfiladeiro das Pedras",
-		Subtitle = "Encosta Leste • Escalada & Combate",
+		Subtitle = "Encosta Leste • Combate Genin",
 		Center = Vector3.new(235, 45, 10),
 		Size = Vector3.new(210, 140, 240),
-		MinLevel = 25,
-		MaxLevel = 45,
+		MinLevel = 15,
+		MaxLevel = 25,
 		IsSafeZone = false,
 		Priority = 15,
 		AccentColor = Color3.fromRGB(218, 156, 94),
@@ -151,11 +173,11 @@ WorldConfig.Regions = {
 	{
 		Id = "ClareiraRenegados",
 		Name = "Clareira dos Renegados",
-		Subtitle = "Fronteira Sul • Alto Perigo",
+		Subtitle = "Fronteira Sul • Combate Genin+",
 		Center = Vector3.new(0, 45, 245),
 		Size = Vector3.new(260, 140, 190),
-		MinLevel = 35,
-		MaxLevel = 60,
+		MinLevel = 20,
+		MaxLevel = 30,
 		IsSafeZone = false,
 		Priority = 15,
 		AccentColor = Color3.fromRGB(235, 86, 96),
@@ -255,70 +277,18 @@ WorldConfig.RyoShopItems = {
 	{ Id = "KatanaKenjutsu", Kind = "Equipable", Name = "Lâmina do Vento (Katana)", Desc = "+8 Taijutsu, +5 Agilidade (Nv. 130+)", PriceRyo = 2200, ShopCategory = "Suna" },
 } :: { RyoShopItem }
 
--- Missões dos NPCs de Missão (Rank C, B, A e S)
-WorldConfig.WorldMissions = {
-	{
-		Id = "RankC_PatrulhaFloresta",
-		Rank = "C",
-		GiverId = "Kakashi",
-		Name = "[Rank C] Patrulha da Floresta",
-		Desc = "Derrote 5 inimigos ou monstros fora da Aldeia.",
-		GoalKey = "G2_EnemyKills",
-		Goal = 5,
-		MinLevel = 10,
-		Xp = 180,
-		Ryo = 260,
-	},
-	{
-		Id = "RankB_CacaMonstros",
-		Rank = "B",
-		GiverId = "Kakashi",
-		Name = "[Rank B] Contenção de Bestas",
-		Desc = "Derrote 8 inimigos ou bestas de chakra no mundo aberto.",
-		GoalKey = "G2_EnemyKills",
-		Goal = 8,
-		MinLevel = 25,
-		Xp = 420,
-		Ryo = 540,
-	},
-	{
-		Id = "RankA_FronteiraNukenin",
-		Rank = "A",
-		GiverId = "Jiraiya",
-		Name = "[Rank A] Fronteira dos Renegados",
-		Desc = "Derrote 12 inimigos de alto nível (Nukenins, Golens ou Marionetes).",
-		GoalKey = "G2_EnemyKills",
-		Goal = 12,
-		MinLevel = 45,
-		Xp = 950,
-		Ryo = 1100,
-	},
-	{
-		Id = "RankS_LendaVale",
-		Rank = "S",
-		GiverId = "AnciaoVale",
-		Name = "[Rank S] Desafio do Vale do Fim",
-		Desc = "Derrote 15 inimigos ou Bosses em combate real.",
-		GoalKey = "G2_EnemyKills",
-		Goal = 15,
-		MinLevel = 60,
-		Xp = 1800,
-		Ryo = 2200,
-	},
-} :: { WorldMissionConfig }
-
 -- Presets escalonados do Molde de Inimigo (G2 -> Mundo Aberto Etapa G)
 WorldConfig.EnemySpawns = {
-	-- Campo de Treinamento 7 (Rank D - Nv. 3)
+	-- Periferia Externa do Campo 7 (Rank D - Nv. 3, fora da área segura da vila)
 	{
 		Id = "BandidoFolha_1",
 		Name = "Bandido da Folha",
 		RankLabel = "RANK D • NV. 3",
 		Level = 3,
-		MaxHealth = 180,
+		MaxHealth = 160,
 		WalkSpeed = 9,
-		BaseDamage = 8,
-		AggroRange = 36,
+		BaseDamage = 7,
+		AggroRange = 28,
 		XpReward = 25,
 		RyoReward = 18,
 		RespawnTime = 4.0,
@@ -326,17 +296,17 @@ WorldConfig.EnemySpawns = {
 		SkinColor = Color3.fromRGB(198, 158, 112),
 		LegColor = Color3.fromRGB(48, 52, 68),
 		AccentColor = Color3.fromRGB(255, 180, 94),
-		SpawnPosition = Vector3.new(42, 3.6, 18),
+		SpawnPosition = Vector3.new(94, 3.6, 46),
 	},
 	{
 		Id = "BandidoFolha_2",
 		Name = "Bandido da Folha",
 		RankLabel = "RANK D • NV. 3",
 		Level = 3,
-		MaxHealth = 180,
+		MaxHealth = 160,
 		WalkSpeed = 9,
-		BaseDamage = 8,
-		AggroRange = 36,
+		BaseDamage = 7,
+		AggroRange = 28,
 		XpReward = 25,
 		RyoReward = 18,
 		RespawnTime = 4.0,
@@ -344,17 +314,17 @@ WorldConfig.EnemySpawns = {
 		SkinColor = Color3.fromRGB(198, 158, 112),
 		LegColor = Color3.fromRGB(48, 52, 68),
 		AccentColor = Color3.fromRGB(255, 180, 94),
-		SpawnPosition = Vector3.new(46, 3.6, 28),
+		SpawnPosition = Vector3.new(110, 3.6, 56),
 	},
 	{
 		Id = "BandidoFolha_3",
 		Name = "Bandido da Folha",
 		RankLabel = "RANK D • NV. 3",
 		Level = 3,
-		MaxHealth = 180,
+		MaxHealth = 160,
 		WalkSpeed = 9,
-		BaseDamage = 8,
-		AggroRange = 36,
+		BaseDamage = 7,
+		AggroRange = 28,
 		XpReward = 25,
 		RyoReward = 18,
 		RespawnTime = 4.0,
@@ -362,7 +332,7 @@ WorldConfig.EnemySpawns = {
 		SkinColor = Color3.fromRGB(198, 158, 112),
 		LegColor = Color3.fromRGB(48, 52, 68),
 		AccentColor = Color3.fromRGB(255, 180, 94),
-		SpawnPosition = Vector3.new(50, 3.6, 22),
+		SpawnPosition = Vector3.new(118, 3.6, 34),
 	},
 
 	-- Floresta da Folha (Oeste - Nv. 12)
@@ -459,82 +429,82 @@ WorldConfig.EnemySpawns = {
 		SpawnPosition = Vector3.new(-252, 3.6, -228),
 	},
 
-	-- Desfiladeiro das Pedras (Leste - Nv. 32)
+	-- Desfiladeiro das Pedras (Leste - Genin Nv. 18-20)
 	{
 		Id = "MercenarioPedra_1",
 		Name = "Mercenário da Pedra",
-		RankLabel = "RANK B • NV. 32",
-		Level = 32,
-		MaxHealth = 720,
+		RankLabel = "RANK C+ • NV. 18",
+		Level = 18,
+		MaxHealth = 440,
 		WalkSpeed = 12,
-		BaseDamage = 24,
-		AggroRange = 50,
-		XpReward = 145,
-		RyoReward = 110,
-		RespawnTime = 8.0,
+		BaseDamage = 16,
+		AggroRange = 42,
+		XpReward = 88,
+		RyoReward = 68,
+		RespawnTime = 7.0,
 		TorsoColor = Color3.fromRGB(122, 82, 54),
 		SkinColor = Color3.fromRGB(194, 152, 114),
 		LegColor = Color3.fromRGB(58, 46, 38),
 		AccentColor = Color3.fromRGB(240, 174, 96),
-		SpawnPosition = Vector3.new(196, 3.6, -14),
+		SpawnPosition = Vector3.new(230, 3.6, -14),
 	},
 	{
 		Id = "MercenarioPedra_2",
 		Name = "Mercenário da Pedra",
-		RankLabel = "RANK B • NV. 35",
-		Level = 35,
-		MaxHealth = 790,
-		WalkSpeed = 13,
-		BaseDamage = 26,
-		AggroRange = 52,
-		XpReward = 160,
-		RyoReward = 125,
-		RespawnTime = 8.0,
+		RankLabel = "RANK C+ • NV. 20",
+		Level = 20,
+		MaxHealth = 480,
+		WalkSpeed = 12,
+		BaseDamage = 18,
+		AggroRange = 44,
+		XpReward = 96,
+		RyoReward = 74,
+		RespawnTime = 7.0,
 		TorsoColor = Color3.fromRGB(122, 82, 54),
 		SkinColor = Color3.fromRGB(194, 152, 114),
 		LegColor = Color3.fromRGB(58, 46, 38),
 		AccentColor = Color3.fromRGB(240, 174, 96),
-		SpawnPosition = Vector3.new(258, 3.6, 36),
+		SpawnPosition = Vector3.new(274, 3.6, 36),
 	},
 
-	-- Clareira dos Renegados (Sul - Nv. 45)
+	-- Clareira dos Renegados (Sul - Fronteira Nv. 22-25)
 	{
 		Id = "RenegadoFolha_1",
 		Name = "Nukenin da Fronteira",
-		RankLabel = "RANK B+ • NV. 45",
+		RankLabel = "RANK B • NV. 22",
 		Archetype = "Nukenin",
-		Level = 45,
-		MaxHealth = 1020,
-		WalkSpeed = 15,
-		BaseDamage = 32,
-		AggroRange = 55,
-		XpReward = 230,
-		RyoReward = 180,
-		RespawnTime = 10.0,
+		Level = 22,
+		MaxHealth = 520,
+		WalkSpeed = 13,
+		BaseDamage = 19,
+		AggroRange = 44,
+		XpReward = 115,
+		RyoReward = 90,
+		RespawnTime = 8.0,
 		TorsoColor = Color3.fromRGB(34, 24, 34),
 		SkinColor = Color3.fromRGB(206, 176, 150),
 		LegColor = Color3.fromRGB(24, 22, 30),
 		AccentColor = Color3.fromRGB(238, 76, 86),
-		SpawnPosition = Vector3.new(-36, 3.6, 226),
+		SpawnPosition = Vector3.new(-36, 3.6, 256),
 	},
 	{
 		Id = "RenegadoFolha_2",
 		Name = "Nukenin da Fronteira",
-		RankLabel = "RANK B+ • NV. 48",
+		RankLabel = "RANK B • NV. 25",
 		Archetype = "Nukenin",
-		Level = 48,
-		MaxHealth = 1120,
-		WalkSpeed = 15,
-		BaseDamage = 35,
-		AggroRange = 55,
-		XpReward = 260,
-		RyoReward = 210,
-		RespawnTime = 10.0,
+		Level = 25,
+		MaxHealth = 580,
+		WalkSpeed = 14,
+		BaseDamage = 21,
+		AggroRange = 45,
+		XpReward = 130,
+		RyoReward = 105,
+		RespawnTime = 8.0,
 		TorsoColor = Color3.fromRGB(34, 24, 34),
 		SkinColor = Color3.fromRGB(206, 176, 150),
 		LegColor = Color3.fromRGB(24, 22, 30),
 		AccentColor = Color3.fromRGB(238, 76, 86),
-		SpawnPosition = Vector3.new(44, 3.6, 248),
+		SpawnPosition = Vector3.new(44, 3.6, 276),
 	},
 
 	-- NOVOS MONSTROS & VARIANTES EM TODAS AS INSTÂNCIAS

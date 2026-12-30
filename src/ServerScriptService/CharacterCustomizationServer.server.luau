@@ -701,7 +701,10 @@ local function applyCustomFace(
 
 	local recipe = FACE_RECIPES[faceCfg.Id] or FACE_RECIPES.Determinado
 	local eyeCfg = Config.EyeColors[profile.EyeColorIndex] or Config.EyeColors[1]
-	local eyeColor = eyeCfg.Color
+	local eyeColor = if faceCfg.Id == "OlharUchiha"
+		then Color3.fromRGB(226, 34, 44)
+		elseif faceCfg.Id == "OlharHyuga" then Color3.fromRGB(232, 226, 248)
+		else eyeCfg.Color
 
 	-- Placa invisível ultrafina logo à frente da face para evitar Z-clipping em R6 (SpecialMesh) e cabeças curvas R15
 	local targetHeadScale = 1.0
@@ -988,6 +991,35 @@ local function applyCustomFace(
 		mouth.Rotation = -8
 		mouth.Parent = gui
 		addUICorner(mouth, 1, 0)
+	end
+
+	-- Detalhes temáticos Naruto sobre o rosto (Marcas da Raposa / Máscara Ninja)
+	if faceCfg.Id == "MarcasRaposa" then
+		for _, side in { -1, 1 } do
+			for idx = 1, 3 do
+				local whisker = Instance.new("Frame")
+				whisker.Name = string.format("Whisker_%d_%d", side, idx)
+				whisker.AnchorPoint = Vector2.new(0.5, 0.5)
+				whisker.Position = UDim2.fromScale(0.5 + side * 0.30, 0.56 + idx * 0.055)
+				whisker.Size = UDim2.fromOffset(38, 4)
+				whisker.Rotation = side * (-6 + idx * 4)
+				whisker.BackgroundColor3 = Color3.fromRGB(68, 48, 42)
+				whisker.BorderSizePixel = 0
+				whisker.ZIndex = 6
+				whisker.Parent = gui
+				addUICorner(whisker, 1, 0)
+			end
+		end
+	elseif faceCfg.Id == "MascaraNinja" then
+		local clothMask = Instance.new("Frame")
+		clothMask.Name = "ShinobiClothMask"
+		clothMask.Position = UDim2.fromScale(0.02, 0.58)
+		clothMask.Size = UDim2.fromScale(0.96, 0.42)
+		clothMask.BackgroundColor3 = Color3.fromRGB(28, 32, 42)
+		clothMask.BorderSizePixel = 0
+		clothMask.ZIndex = 10
+		clothMask.Parent = gui
+		addUICorner(clothMask, 0.14, 0)
 	end
 end
 
@@ -1403,12 +1435,23 @@ local function applyCustomHair(
 
 	if hairCfg.Id == "Espetado" then
 		buildSpikyHair(folder, head, hairColor, s)
+	elseif hairCfg.Id == "EspetadoKakashi" then
+		buildSpikyHair(folder, head, hairColor, s)
+		-- Topete elevado inclinado para a esquerda (estilo Kakashi Hatake)
+		addHairWedge(folder, head, "KakashiSpike1", Vector3.new(0.42 * s, 0.82 * s, 0.68 * s), CFrame.new(-0.22 * s, 0.92 * s, 0.05 * s) * CFrame.Angles(math.rad(-22), math.rad(-18), math.rad(28)), hairColor)
+		addHairWedge(folder, head, "KakashiSpike2", Vector3.new(0.44 * s, 0.86 * s, 0.70 * s), CFrame.new(-0.46 * s, 0.80 * s, 0.14 * s) * CFrame.Angles(math.rad(-18), math.rad(-24), math.rad(38)), hairColor)
+		addHairWedge(folder, head, "KakashiSpike3", Vector3.new(0.38 * s, 0.74 * s, 0.62 * s), CFrame.new(0.12 * s, 0.88 * s, 0.12 * s) * CFrame.Angles(math.rad(-24), math.rad(-10), math.rad(18)), hairColor)
 	elseif hairCfg.Id == "Medio" then
 		buildMediumHair(folder, head, hairColor, s)
 	elseif hairCfg.Id == "Longo" then
 		buildLongHair(folder, head, hairColor, s)
 	elseif hairCfg.Id == "RaboCavalo" then
 		buildPonytailHair(folder, head, hairColor, s)
+	elseif hairCfg.Id == "CoquesKunoichi" then
+		buildBaseHairCap(folder, head, hairColor, s)
+		addHairPart(folder, head, "BunL", Vector3.new(0.62 * s, 0.62 * s, 0.62 * s), CFrame.new(-0.74 * s, 0.56 * s, 0.08 * s), hairColor, Enum.PartType.Ball)
+		addHairPart(folder, head, "BunR", Vector3.new(0.62 * s, 0.62 * s, 0.62 * s), CFrame.new(0.74 * s, 0.56 * s, 0.08 * s), hairColor, Enum.PartType.Ball)
+		addHairPart(folder, head, "KunoichiBang", Vector3.new(0.96 * s, 0.28 * s, 0.22 * s), CFrame.new(0, 0.44 * s, -0.58 * s), hairColor)
 	end
 end
 

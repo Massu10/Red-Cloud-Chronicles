@@ -21,6 +21,7 @@ local CoreFolder = ServerScriptService:WaitForChild("Core")
 local PlayerDataService = require(CoreFolder:WaitForChild("PlayerDataService"))
 local G1Config = require(SharedFolder:WaitForChild("G1Config"))
 local G2Config = require(SharedFolder:WaitForChild("G2Config"))
+local WorldConfig = require(SharedFolder:WaitForChild("WorldConfig"))
 local EndgameConfig = require(SharedFolder:WaitForChild("EndgameConfig"))
 
 local globalBannerRemote = RemotesRegistry.GetOrCreateRemoteEvent(EndgameConfig.GlobalBannerRemoteName)
@@ -83,7 +84,9 @@ local function getJutsuModifiers(player: Player, jutsu: any): (number, number, n
 	local equipmentAttr = player:GetAttribute("EquipmentBonusNinjutsu")
 	local equipmentBonus = if typeof(equipmentAttr) == "number" then equipmentAttr * 0.01 else 0
 	local classBonus = if profile.Progression.StarterClass == "Ninjutsu" then 0.05 else 0
-	local damageMultiplier = 1 + masteryLevel * 0.02 + ninjutsuBonus + equipmentBonus + classBonus
+	local weather = ReplicatedStorage:GetAttribute("WorldWeather")
+	local weatherMult = WorldConfig.GetWeatherElementMultiplier(if typeof(weather) == "string" then weather else nil, key)
+	local damageMultiplier = (1 + masteryLevel * 0.02 + ninjutsuBonus + equipmentBonus + classBonus) * weatherMult
 	local costMultiplier = math.max(0.8, 1 - masteryLevel * 0.02 - ninjutsuBonus * 0.5 - equipmentBonus * 0.5 - classBonus)
 	local cooldownMultiplier = math.max(0.82, 1 - masteryLevel * 0.015)
 	return damageMultiplier, costMultiplier, cooldownMultiplier
@@ -1085,11 +1088,10 @@ local function bindCharacter(player: Player, state: PlayerJutsuState, character:
 end
 
 local function onPlayerAdded(player: Player)
-	local defaultLoadout = JutsuConfig.DefaultLoadout
 	local state: PlayerJutsuState = {
-		element1 = defaultLoadout.Element1,
-		element2 = defaultLoadout.Element2,
-		genetic = defaultLoadout.Genetic,
+		element1 = "Nenhum",
+		element2 = "Nenhum",
+		genetic = "None",
 		slots = {},
 		cooldownEnds = {},
 		isCasting = false,

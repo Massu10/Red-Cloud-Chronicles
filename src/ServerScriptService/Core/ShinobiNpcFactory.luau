@@ -4,13 +4,19 @@
 -- Rig R6 articulado com Motor6D, visuais temáticos por arquétipo e kit completo de combate
 -- (Ataque Rápido, Ataque Forte, Arremesso de Shuriken, Defesa e Jutsus reais com VFX).
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerScriptService = game:GetService("ServerScriptService")
 
 local CombatConfig = require(ReplicatedStorage:WaitForChild("CombatConfig"))
 local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
 local JutsuConfig = require(SharedFolder:WaitForChild("JutsuConfig"))
+local BossAndEnemyConfig = require(SharedFolder:WaitForChild("BossAndEnemyConfig"))
 local RemotesRegistry = require(SharedFolder:WaitForChild("RemotesRegistry"))
+local CoreFolder = ServerScriptService:WaitForChild("Core")
+local CombatBridge = require(CoreFolder:WaitForChild("CombatBridge"))
+local ShinobiNpcVisuals = require(CoreFolder:WaitForChild("ShinobiNpcVisuals"))
 
 local combatVFXRemote = RemotesRegistry.GetOrCreateRemoteEvent(CombatConfig.CombatVFXRemoteName)
 local jutsuVFXRemote = RemotesRegistry.GetOrCreateRemoteEvent(JutsuConfig.JutsuVFXRemoteName)
@@ -48,6 +54,8 @@ export type NpcBuildSpec = {
 	AccentColor: Color3,
 	SpawnPosition: Vector3,
 	IsBoss: boolean?,
+	StyleModifier: string?,
+	Affixes: { string }?,
 }
 
 export type NpcMotorSet = {
@@ -58,6 +66,8 @@ export type NpcMotorSet = {
 	rHip: Motor6D,
 	lHip: Motor6D,
 	baseC0: { [string]: CFrame },
+	targetC0: { [string]: CFrame },
+	lerpRate: number,
 }
 
 export type BuiltShinobiNpc = {
@@ -65,11 +75,12 @@ export type BuiltShinobiNpc = {
 	humanoid: Humanoid,
 	root: BasePart,
 	head: BasePart,
-	motors: NpcMotorSet,
+	motors: NpcMotorSet?,
 	busyUntil: number,
 }
 
 local ShinobiNpcFactory = {}
+local animatedNpcs: { BuiltShinobiNpc } = {}
 
 local nextNpcProjId = 900000
 
@@ -106,302 +117,253 @@ local function createMotor(name: string, parent: BasePart, p0: BasePart, p1: Bas
 	return m
 end
 
-local function weldDecor(parentPart: BasePart, model: Model, name: string, size: Vector3, localCF: CFrame, color: Color3, mat: Enum.Material?, shape: Enum.PartType?): Part
-	local p = Instance.new("Part")
-	p.Name = name
-	p.Size = size
-	p.Color = color
-	p.Material = mat or Enum.Material.SmoothPlastic
-	if shape then
-		p.Shape = shape
-	end
-	p.Anchored = false
-	p.CanCollide = false
-	p.CanQuery = false
-	p.CanTouch = false
-	p.Massless = true
-	p.CFrame = parentPart.CFrame * localCF
-	p.Parent = model
+--------------------------------------------------------------------------------
+-- API: Construção do Rig Shinobi R15 Nativo em Cache (Zero HTTP 429 no boot!)
+--------------------------------------------------------------------------------
 
-	local w = Instance.new("WeldConstraint")
-	w.Part0 = parentPart
-	w.Part1 = p
-	w.Parent = p
-	return p
+local cachedR15Template: Model? = nil
+local templateBuilding = false
+local templateFailed = false
+
+local function getOrBuildR15Template(): Model?
+	if cachedR15Template then
+		return cachedR15Template
+	end
+	if templateFailed then
+		return nil
+	end
+	while templateBuilding do
+		task.wait(0.05)
+		if cachedR15Template then
+			return cachedR15Template
+		end
+		if templateFailed then
+			return nil
+		end
+	end
+
+	templateBuilding = true
+
+	local function buildTemplateDesc(useBoyBundle: boolean): HumanoidDescription
+		local desc = Instance.new("HumanoidDescription")
+		desc.BodyTypeScale = 0.22
+		desc.ProportionScale = 0.0
+		if useBoyBundle then
+			-- Pacote oficial Roblox Boy R15 (mesmo corpo arredondado de um player novo!)
+			desc.Torso = 376532000
+			desc.LeftArm = 376531012
+			desc.RightArm = 376531300
+			desc.LeftLeg = 376531703
+			desc.RightLeg = 376531458
+		end
+		return desc
+	end
+
+	-- Chama a API de avatar UMA ÚNICA VEZ no boot do servidor e guarda em cache para clonar instantaneamente!
+	for _, useBoy in { true, false } do
+		local ok, res = pcall(function()
+			return Players:CreateHumanoidModelFromDescription(buildTemplateDesc(useBoy), Enum.HumanoidRigType.R15)
+		end)
+		if ok and res and res:IsA("Model") then
+			local hum = res:FindFirstChildOfClass("Humanoid")
+			if hum then
+				pcall(function()
+					hum:BuildRigFromAttachments()
+				end)
+			end
+			local animScript = res:FindFirstChild("Animate")
+			if animScript then
+				animScript:Destroy()
+			end
+			cachedR15Template = res
+			break
+		else
+			warn(string.format("[ShinobiNpcFactory] R15 template init (boy=%s) failed: %s", tostring(useBoy), tostring(res)))
+		end
+	end
+
+	if not cachedR15Template then
+		templateFailed = true
+	end
+	templateBuilding = false
+	return cachedR15Template
 end
 
-local function attachShinobiFace(head: Part, eyeColor: Color3, isMasked: boolean)
-	local gui = Instance.new("SurfaceGui")
-	gui.Name = "ShinobiFace"
-	gui.Face = Enum.NormalId.Front
-	gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
-	gui.CanvasSize = Vector2.new(128, 128)
-	gui.LightInfluence = 0.2
-	gui.Parent = head
-
-	if isMasked then
-		-- Máscara estilo ANBU/Caçador com fendas de olhos
-		local maskBg = Instance.new("Frame")
-		maskBg.Size = UDim2.fromScale(1, 1)
-		maskBg.BackgroundColor3 = Color3.fromRGB(238, 238, 244)
-		maskBg.BorderSizePixel = 0
-		maskBg.Parent = gui
-		local stripe = Instance.new("Frame")
-		stripe.AnchorPoint = Vector2.new(0.5, 0.5)
-		stripe.Position = UDim2.fromScale(0.5, 0.22)
-		stripe.Size = UDim2.fromOffset(70, 10)
-		stripe.BackgroundColor3 = Color3.fromRGB(204, 42, 48)
-		stripe.BorderSizePixel = 0
-		stripe.Parent = maskBg
+local function tryCreateNativeR15Model(spec: NpcBuildSpec, s: number): (Model?, BasePart?, BasePart?, BasePart?, BasePart?, BasePart?, Humanoid?, NpcMotorSet?)
+	local template = getOrBuildR15Template()
+	if not template then
+		return nil, nil, nil, nil, nil, nil, nil, nil
 	end
 
-	for _, xScale in { 0.30, 0.70 } do
-		local eye = Instance.new("Frame")
-		eye.AnchorPoint = Vector2.new(0.5, 0.5)
-		eye.Position = UDim2.fromScale(xScale, 0.52)
-		eye.Size = UDim2.fromOffset(22, 12)
-		eye.BackgroundColor3 = eyeColor
-		eye.BorderSizePixel = 0
-		eye.Parent = gui
-		local c = Instance.new("UICorner")
-		c.CornerRadius = UDim.new(0, 4)
-		c.Parent = eye
+	local _, hairColor = ShinobiNpcVisuals.ResolveHairPreset(spec)
+	local model = template:Clone()
+
+	local root = model:FindFirstChild("HumanoidRootPart")
+	local head = model:FindFirstChild("Head")
+	local upperTorso = model:FindFirstChild("UpperTorso")
+	local lowerTorso = model:FindFirstChild("LowerTorso")
+	local rUpperArm = model:FindFirstChild("RightUpperArm")
+	local lUpperArm = model:FindFirstChild("LeftUpperArm")
+	local rUpperLeg = model:FindFirstChild("RightUpperLeg")
+	local lUpperLeg = model:FindFirstChild("LeftUpperLeg")
+	local humanoid = model:FindFirstChildOfClass("Humanoid")
+
+	if not (root and root:IsA("BasePart") and head and head:IsA("BasePart") and upperTorso and upperTorso:IsA("BasePart")
+		and lowerTorso and lowerTorso:IsA("BasePart") and rUpperArm and rUpperArm:IsA("BasePart") and lUpperArm and lUpperArm:IsA("BasePart")
+		and rUpperLeg and rUpperLeg:IsA("BasePart") and lUpperLeg and lUpperLeg:IsA("BasePart") and humanoid) then
+		model:Destroy()
+		return nil, nil, nil, nil, nil, nil, nil, nil
 	end
 
-	if not isMasked then
-		local browL = Instance.new("Frame")
-		browL.AnchorPoint = Vector2.new(0.5, 0.5)
-		browL.Position = UDim2.fromScale(0.30, 0.38)
-		browL.Size = UDim2.fromOffset(26, 4)
-		browL.Rotation = 12
-		browL.BackgroundColor3 = Color3.fromRGB(28, 24, 24)
-		browL.BorderSizePixel = 0
-		browL.Parent = gui
-
-		local browR = browL:Clone()
-		browR.Position = UDim2.fromScale(0.70, 0.38)
-		browR.Rotation = -12
-		browR.Parent = gui
-	end
-end
-
-local function attachArchetypeVisuals(
-	model: Model,
-	head: Part,
-	torso: Part,
-	leftArm: Part,
-	rightArm: Part,
-	rightLeg: Part,
-	spec: NpcBuildSpec,
-	s: number
-)
-	local archetype = spec.Archetype
-	local isMasked = archetype == "Cacador"
-	local eyeColor = if archetype == "BossKyuubi"
-		then Color3.fromRGB(255, 62, 32)
-		elseif archetype == "BossSeisVias" then Color3.fromRGB(168, 134, 255)
-		elseif archetype == "Nukenin" or archetype == "BossSannin" then Color3.fromRGB(228, 48, 56)
-		else Color3.fromRGB(26, 26, 34)
-
-	attachShinobiFace(head, eyeColor, isMasked)
-
-	-- Cabelo / topo estilizado
-	local hairColor = if archetype == "BossSeisVias"
-		then Color3.fromRGB(238, 240, 248)
-		elseif archetype == "BossKyuubi" then Color3.fromRGB(255, 168, 42)
-		else Color3.fromRGB(30, 28, 34)
-	weldDecor(head, model, "HairCap", Vector3.new(1.32 * s, 0.45 * s, 1.32 * s), CFrame.new(0, 0.48 * s, 0.05 * s), hairColor, Enum.Material.SmoothPlastic)
-
-	-- Bandana shinobi (exceto Seis Vias / Kyuubi que usam coroa/aura)
-	if archetype ~= "BossSeisVias" and archetype ~= "BossKyuubi" then
-		local bandCol = if archetype == "Batedor" then Color3.fromRGB(38, 62, 42)
-			elseif archetype == "Mercenario" then Color3.fromRGB(88, 66, 48)
-			else Color3.fromRGB(28, 34, 52)
-		weldDecor(head, model, "Headband", Vector3.new(1.30 * s, 0.24 * s, 1.30 * s), CFrame.new(0, 0.22 * s, 0), bandCol, Enum.Material.Fabric)
-		weldDecor(head, model, "HeadbandPlate", Vector3.new(0.68 * s, 0.20 * s, 0.08 * s), CFrame.new(0, 0.22 * s, -0.66 * s), Color3.fromRGB(196, 204, 218), Enum.Material.Metal)
-		weldDecor(head, model, "HeadbandTail", Vector3.new(0.18 * s, 0.08 * s, 0.65 * s), CFrame.new(0, 0.14 * s, 0.85 * s) * CFrame.Angles(math.rad(-25), 0, 0), bandCol, Enum.Material.Fabric)
-	end
-
-	-- Traje específico por arquétipo
-	if archetype == "MonstroBesta" then
-		-- Besta selvagem de chakra: orelhas/chifres pontudos, juba/crista neon e cauda feroz
-		weldDecor(head, model, "BeastEarL", Vector3.new(0.32 * s, 0.72 * s, 0.32 * s), CFrame.new(-0.46 * s, 0.78 * s, 0) * CFrame.Angles(0, 0, math.rad(18)), spec.TorsoColor, Enum.Material.SmoothPlastic)
-		weldDecor(head, model, "BeastEarR", Vector3.new(0.32 * s, 0.72 * s, 0.32 * s), CFrame.new(0.46 * s, 0.78 * s, 0) * CFrame.Angles(0, 0, math.rad(-18)), spec.TorsoColor, Enum.Material.SmoothPlastic)
-		weldDecor(torso, model, "BeastSpine", Vector3.new(0.55 * s, 1.8 * s, 0.65 * s), CFrame.new(0, 0.2 * s, 0.65 * s), spec.AccentColor, Enum.Material.Neon)
-		weldDecor(torso, model, "BeastTail", Vector3.new(0.42 * s, 0.42 * s, 2.6 * s), CFrame.new(0, -0.5 * s, 1.55 * s) * CFrame.Angles(math.rad(24), 0, 0), spec.TorsoColor, Enum.Material.SmoothPlastic)
-	elseif archetype == "GolemPedra" then
-		-- Golem de pedra viva: blocos rochosos pesados nos ombros e núcleo brilhante no peito
-		weldDecor(torso, model, "GolemCore", Vector3.new(0.85 * s, 0.85 * s, 0.25 * s), CFrame.new(0, 0.1 * s, -0.58 * s), spec.AccentColor, Enum.Material.Neon, Enum.PartType.Ball)
-		weldDecor(leftArm, model, "RockShoulderL", Vector3.new(1.45 * s, 0.95 * s, 1.45 * s), CFrame.new(-0.15 * s, 0.7 * s, 0), Color3.fromRGB(98, 94, 88), Enum.Material.Slate)
-		weldDecor(rightArm, model, "RockShoulderR", Vector3.new(1.45 * s, 0.95 * s, 1.45 * s), CFrame.new(0.15 * s, 0.7 * s, 0), Color3.fromRGB(98, 94, 88), Enum.Material.Slate)
-	elseif archetype == "MarioneteSuna" then
-		-- Marionete de Suna: faixas de madeira/metal articuladas e cauda de escorpião
-		weldDecor(torso, model, "PuppetArmor", Vector3.new(2.14 * s, 1.8 * s, 1.18 * s), CFrame.new(0, 0, 0), Color3.fromRGB(116, 78, 48), Enum.Material.Wood)
-		weldDecor(torso, model, "ScorpionTail", Vector3.new(0.32 * s, 0.32 * s, 3.0 * s), CFrame.new(0, 0.75 * s, 1.2 * s) * CFrame.Angles(math.rad(55), 0, 0), Color3.fromRGB(196, 152, 74), Enum.Material.Metal)
-		weldDecor(torso, model, "ScorpionStinger", Vector3.new(0.36 * s, 0.36 * s, 0.7 * s), CFrame.new(0, 1.95 * s, 0.35 * s) * CFrame.Angles(math.rad(-25), 0, 0), spec.AccentColor, Enum.Material.Neon)
-	elseif archetype == "Lojista" then
-		-- Avental comercial + faixa na cabeça
-		weldDecor(torso, model, "ShopApron", Vector3.new(2.10 * s, 1.7 * s, 1.12 * s), CFrame.new(0, -0.1 * s, -0.04 * s), Color3.fromRGB(238, 232, 218), Enum.Material.Fabric)
-		weldDecor(torso, model, "ShopSash", Vector3.new(2.16 * s, 0.30 * s, 1.16 * s), CFrame.new(0, -0.65 * s, 0), spec.AccentColor, Enum.Material.Fabric)
-	elseif archetype == "Viajante" then
-		-- Capa de viajante + chapéu cônico shinobi
-		weldDecor(head, model, "TravelHat", Vector3.new(2.8 * s, 0.32 * s, 2.8 * s), CFrame.new(0, 0.68 * s, 0), Color3.fromRGB(214, 182, 118), Enum.Material.Wood, Enum.PartType.Cylinder)
-		weldDecor(torso, model, "TravelCloak", Vector3.new(2.26 * s, 2.1 * s, 1.24 * s), CFrame.new(0, -0.1 * s, 0.08 * s), spec.TorsoColor, Enum.Material.Fabric)
-	elseif archetype == "Mestre" then
-		-- Manto de Mestre/Hokage branco com barra flamejante
-		weldDecor(torso, model, "MasterCloak", Vector3.new(2.26 * s, 2.2 * s, 1.24 * s), CFrame.new(0, -0.1 * s, 0), Color3.fromRGB(242, 240, 234), Enum.Material.Fabric)
-		weldDecor(torso, model, "MasterTrim", Vector3.new(2.30 * s, 0.38 * s, 1.28 * s), CFrame.new(0, -0.92 * s, 0), spec.AccentColor, Enum.Material.Fabric)
-	elseif archetype == "Batedor" then
-		-- Colete tático da Folha + bolsos + bolsa de kunai na coxa
-		weldDecor(torso, model, "VestBody", Vector3.new(2.14 * s, 1.75 * s, 1.14 * s), CFrame.new(0, -0.04 * s, 0), Color3.fromRGB(56, 92, 54), Enum.Material.Fabric)
-		weldDecor(torso, model, "VestCollar", Vector3.new(1.5 * s, 0.30 * s, 0.9 * s), CFrame.new(0, 0.92 * s, 0.12 * s), Color3.fromRGB(56, 92, 54), Enum.Material.Fabric)
-		weldDecor(rightLeg, model, "KunaiPouch", Vector3.new(0.24 * s, 0.45 * s, 0.34 * s), CFrame.new(0.55 * s, 0.15 * s, 0), Color3.fromRGB(36, 38, 46), Enum.Material.Fabric)
-	elseif archetype == "Cacador" then
-		-- Cachecol e armadura leve ANBU
-		weldDecor(torso, model, "AnbuChest", Vector3.new(2.12 * s, 1.4 * s, 1.14 * s), CFrame.new(0, 0.1 * s, 0), Color3.fromRGB(186, 194, 208), Enum.Material.SmoothPlastic)
-		weldDecor(torso, model, "AnbuScarf", Vector3.new(1.7 * s, 0.32 * s, 1.24 * s), CFrame.new(0, 0.94 * s, 0), spec.AccentColor, Enum.Material.Fabric)
-	elseif archetype == "Mercenario" then
-		-- Ombreiras blindadas e cinto metálico
-		weldDecor(leftArm, model, "ShoulderL", Vector3.new(1.18 * s, 0.46 * s, 1.18 * s), CFrame.new(-0.06 * s, 0.78 * s, 0), Color3.fromRGB(152, 118, 82), Enum.Material.Metal)
-		weldDecor(rightArm, model, "ShoulderR", Vector3.new(1.18 * s, 0.46 * s, 1.18 * s), CFrame.new(0.06 * s, 0.78 * s, 0), Color3.fromRGB(152, 118, 82), Enum.Material.Metal)
-		weldDecor(torso, model, "HeavyBelt", Vector3.new(2.16 * s, 0.32 * s, 1.18 * s), CFrame.new(0, -0.78 * s, 0), Color3.fromRGB(196, 152, 74), Enum.Material.Metal)
-	elseif archetype == "Nukenin" or archetype == "BossSannin" then
-		-- Manto com gola alta e detalhes rubros/roxos
-		local cloakCol = if archetype == "BossSannin" then Color3.fromRGB(52, 28, 76) else Color3.fromRGB(24, 22, 30)
-		weldDecor(torso, model, "CloakCollar", Vector3.new(2.26 * s, 0.56 * s, 1.32 * s), CFrame.new(0, 0.96 * s, 0.08 * s), cloakCol, Enum.Material.Fabric)
-		weldDecor(torso, model, "CloakBack", Vector3.new(2.3 * s, 2.5 * s, 0.24 * s), CFrame.new(0, -0.25 * s, 0.62 * s) * CFrame.Angles(math.rad(6), 0, 0), cloakCol, Enum.Material.Fabric)
-		weldDecor(torso, model, "CloakAccent", Vector3.new(2.18 * s, 0.34 * s, 1.18 * s), CFrame.new(0, -0.72 * s, 0), spec.AccentColor, Enum.Material.Fabric)
-	elseif archetype == "BossSeisVias" then
-		-- Manto branco/dourado + 5 esferas Gudōdama em arco atrás das costas
-		weldDecor(torso, model, "SageCloak", Vector3.new(2.26 * s, 2.2 * s, 1.24 * s), CFrame.new(0, -0.1 * s, 0), Color3.fromRGB(238, 240, 248), Enum.Material.Fabric)
-		weldDecor(torso, model, "SageCollar", Vector3.new(2.35 * s, 0.45 * s, 1.35 * s), CFrame.new(0, 0.96 * s, 0.06 * s), Color3.fromRGB(245, 206, 102), Enum.Material.Neon)
-		for i = -2, 2 do
-			local angle = math.rad(i * 34)
-			local ox = math.sin(angle) * 2.4 * s
-			local oy = 0.6 * s + math.cos(angle) * 1.8 * s
-			weldDecor(torso, model, "Gudodama_" .. tostring(i + 3), Vector3.new(0.75 * s, 0.75 * s, 0.75 * s), CFrame.new(ox, oy, 1.25 * s), Color3.fromRGB(20, 18, 28), Enum.Material.Neon, Enum.PartType.Ball)
+	-- Aplica escala proporcional nativa do Humanoid R15 (Bosses 1.24x–1.42x)
+	if math.abs(s - 1.0) > 0.02 then
+		for _, scaleName in { "BodyHeightScale", "BodyWidthScale", "BodyDepthScale", "HeadScale" } do
+			local nv = humanoid:FindFirstChild(scaleName)
+			if nv and nv:IsA("NumberValue") then
+				nv.Value = s
+			end
 		end
-	elseif archetype == "BossKyuubi" then
-		-- Manto de chakra laranja brilhante + caudas flamejantes atrás
-		weldDecor(torso, model, "KyuubiMantle", Vector3.new(2.28 * s, 2.15 * s, 1.26 * s), CFrame.new(0, 0, 0), Color3.fromRGB(255, 118, 34), Enum.Material.Neon)
-		for i = -2, 2 do
-			local tailYaw = math.rad(i * 22)
-			local tailPitch = math.rad(28 + math.abs(i) * 8)
-			weldDecor(
-				torso,
-				model,
-				"KyuubiTail_" .. tostring(i + 3),
-				Vector3.new(0.45 * s, 0.45 * s, 3.6 * s),
-				CFrame.new(i * 0.45 * s, -0.35 * s, 1.9 * s) * CFrame.Angles(tailPitch, tailYaw, 0),
-				Color3.fromRGB(255, 134, 38),
-				Enum.Material.Neon
-			)
-		end
+	end
+
+	ShinobiNpcVisuals.ApplyNativeR15Styling(model, spec, hairColor)
+	ShinobiNpcVisuals.AttachSlimShinobiAccents(model, head, upperTorso, spec, s)
+
+	model.PrimaryPart = root
+	model:PivotTo(CFrame.new(spec.SpawnPosition))
+
+	local rootJoint = (lowerTorso:FindFirstChild("Root") or model:FindFirstChild("Root", true)) :: Motor6D?
+	local neck = (head:FindFirstChild("Neck") or model:FindFirstChild("Neck", true)) :: Motor6D?
+	local rShoulder = (rUpperArm:FindFirstChild("RightShoulder") or model:FindFirstChild("RightShoulder", true)) :: Motor6D?
+	local lShoulder = (lUpperArm:FindFirstChild("LeftShoulder") or model:FindFirstChild("LeftShoulder", true)) :: Motor6D?
+	local rHip = (rUpperLeg:FindFirstChild("RightHip") or model:FindFirstChild("RightHip", true)) :: Motor6D?
+	local lHip = (lUpperLeg:FindFirstChild("LeftHip") or model:FindFirstChild("LeftHip", true)) :: Motor6D?
+
+	local motors: NpcMotorSet? = nil
+	if rootJoint and rootJoint:IsA("Motor6D") and neck and neck:IsA("Motor6D")
+		and rShoulder and rShoulder:IsA("Motor6D") and lShoulder and lShoulder:IsA("Motor6D")
+		and rHip and rHip:IsA("Motor6D") and lHip and lHip:IsA("Motor6D") then
+		motors = {
+			rootJoint = rootJoint,
+			neck = neck,
+			rShoulder = rShoulder,
+			lShoulder = lShoulder,
+			rHip = rHip,
+			lHip = lHip,
+			baseC0 = {
+				rootJoint = rootJoint.C0,
+				neck = neck.C0,
+				rShoulder = rShoulder.C0,
+				lShoulder = lShoulder.C0,
+				rHip = rHip.C0,
+				lHip = lHip.C0,
+			},
+			targetC0 = {
+				rootJoint = rootJoint.C0,
+				neck = neck.C0,
+				rShoulder = rShoulder.C0,
+				lShoulder = lShoulder.C0,
+				rHip = rHip.C0,
+				lHip = lHip.C0,
+			},
+			lerpRate = 16,
+		}
 	else
-		-- Bandido da Folha: faixa simples na cintura
-		weldDecor(torso, model, "BeltSash", Vector3.new(2.10 * s, 0.28 * s, 1.12 * s), CFrame.new(0, -0.78 * s, 0), spec.AccentColor, Enum.Material.Fabric)
+		warn("[ShinobiNpcFactory] R15 model kept without Motor6D overrides for: " .. spec.Name)
 	end
+
+	local rHand = (model:FindFirstChild("RightHand") :: BasePart?) or rUpperArm
+	local lHand = (model:FindFirstChild("LeftHand") :: BasePart?) or lUpperArm
+	return model, root, head, upperTorso, rHand, lHand, humanoid, motors
 end
-
-local function createBillboard(head: BasePart, title: string, subtitle: string, accent: Color3, humanoid: Humanoid, isBoss: boolean)
-	local gui = Instance.new("BillboardGui")
-	gui.Name = "EnemyStatus"
-	gui.Adornee = head
-	gui.Size = UDim2.fromOffset(if isBoss then 230 else 196, if isBoss then 62 else 56)
-	gui.StudsOffset = Vector3.new(0, if isBoss then 3.4 else 2.6, 0)
-	gui.AlwaysOnTop = false
-	gui.MaxDistance = if isBoss then 135 else 95
-	gui.Parent = head
-
-	local bg = Instance.new("Frame")
-	bg.Size = UDim2.fromScale(1, 1)
-	bg.BackgroundColor3 = Color3.fromRGB(16, 14, 22)
-	bg.BackgroundTransparency = 0.16
-	bg.BorderSizePixel = 0
-	bg.Parent = gui
-	local bc = Instance.new("UICorner")
-	bc.CornerRadius = UDim.new(0, 7)
-	bc.Parent = bg
-	local bs = Instance.new("UIStroke")
-	bs.Color = accent
-	bs.Thickness = if isBoss then 1.5 else 1.1
-	bs.Transparency = 0.35
-	bs.Parent = bg
-
-	local nameLbl = Instance.new("TextLabel")
-	nameLbl.Position = UDim2.fromOffset(6, 3)
-	nameLbl.Size = UDim2.new(1, -12, 0, 17)
-	nameLbl.BackgroundTransparency = 1
-	nameLbl.Font = Enum.Font.GothamBlack
-	nameLbl.Text = title
-	nameLbl.TextSize = if isBoss then 12 else 11
-	nameLbl.TextColor3 = accent
-	nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-	nameLbl.Parent = bg
-
-	local subLbl = Instance.new("TextLabel")
-	subLbl.Position = UDim2.fromOffset(6, 20)
-	subLbl.Size = UDim2.new(1, -12, 0, 13)
-	subLbl.BackgroundTransparency = 1
-	subLbl.Font = Enum.Font.GothamMedium
-	subLbl.Text = subtitle
-	subLbl.TextSize = 9
-	subLbl.TextColor3 = Color3.fromRGB(210, 216, 230)
-	subLbl.Parent = bg
-
-	local track = Instance.new("Frame")
-	track.Position = UDim2.new(0, 8, 0, 36)
-	track.Size = UDim2.new(1, -16, 0, 14)
-	track.BackgroundColor3 = Color3.fromRGB(32, 32, 44)
-	track.BorderSizePixel = 0
-	track.Parent = bg
-	local tc = Instance.new("UICorner")
-	tc.CornerRadius = UDim.new(0, 4)
-	tc.Parent = track
-
-	local fill = Instance.new("Frame")
-	fill.Size = UDim2.fromScale(1, 1)
-	fill.BackgroundColor3 = if isBoss then accent else Color3.fromRGB(64, 214, 128)
-	fill.BorderSizePixel = 0
-	fill.Parent = track
-	local fc = Instance.new("UICorner")
-	fc.CornerRadius = UDim.new(0, 4)
-	fc.Parent = fill
-
-	local hpLbl = Instance.new("TextLabel")
-	hpLbl.Size = UDim2.fromScale(1, 1)
-	hpLbl.BackgroundTransparency = 1
-	hpLbl.Font = Enum.Font.GothamBold
-	hpLbl.TextSize = 9
-	hpLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-	hpLbl.TextStrokeTransparency = 0.35
-	hpLbl.ZIndex = 2
-	hpLbl.Parent = track
-
-	local function refreshHp()
-		local maxHp = math.max(1, humanoid.MaxHealth)
-		local curHp = math.clamp(humanoid.Health, 0, maxHp)
-		local r = curHp / maxHp
-		fill.Size = UDim2.fromScale(r, 1)
-		if not isBoss then
-			fill.BackgroundColor3 = if r > 0.5
-				then Color3.fromRGB(64, 214, 128)
-				elseif r > 0.25 then Color3.fromRGB(246, 178, 52)
-				else Color3.fromRGB(235, 74, 86)
-		end
-		hpLbl.Text = string.format("%d / %d", math.ceil(curHp), math.ceil(maxHp))
-	end
-	refreshHp()
-	humanoid.HealthChanged:Connect(refreshHp)
-end
-
---------------------------------------------------------------------------------
--- API: Construção do Rig Shinobi R6 articulado
---------------------------------------------------------------------------------
 
 function ShinobiNpcFactory.CreateShinobiModel(spec: NpcBuildSpec, parentFolder: Instance): BuiltShinobiNpc
 	local s = spec.Scale or 1.0
-	local model = Instance.new("Model")
+	local model, root, head, torso, rightArm, leftArm, humanoid, motors = tryCreateNativeR15Model(spec, s)
+
+	if not model or not root or not head or not torso or not rightArm or not leftArm or not humanoid then
+		-- Fallback R6 caso CreateHumanoidModelFromDescription não esteja disponível
+		local fbModel = Instance.new("Model")
+		local fbRoot = Instance.new("Part")
+		fbRoot.Name = "HumanoidRootPart"
+		fbRoot.Size = Vector3.new(2 * s, 2 * s, 1 * s)
+		fbRoot.Transparency = 1
+		fbRoot.CanCollide = false
+		fbRoot.CFrame = CFrame.new(spec.SpawnPosition)
+		fbRoot.Parent = fbModel
+
+		local fbTorso = Instance.new("Part")
+		fbTorso.Name = "Torso"
+		fbTorso.Size = Vector3.new(2 * s, 2 * s, 1 * s)
+		fbTorso.Color = spec.TorsoColor
+		fbTorso.CFrame = fbRoot.CFrame
+		fbTorso.Parent = fbModel
+
+		local fbHead = Instance.new("Part")
+		fbHead.Name = "Head"
+		fbHead.Size = Vector3.new(1.22 * s, 1.22 * s, 1.22 * s)
+		fbHead.Color = spec.SkinColor
+		fbHead.CanCollide = false
+		fbHead.CFrame = fbRoot.CFrame * CFrame.new(0, 1.62 * s, 0)
+		fbHead.Parent = fbModel
+		local hm = Instance.new("SpecialMesh")
+		hm.MeshType = Enum.MeshType.Head
+		hm.Scale = Vector3.new(1.22, 1.22, 1.22)
+		hm.Parent = fbHead
+
+		local fbLA = Instance.new("Part")
+		fbLA.Name = "Left Arm"
+		fbLA.Size = Vector3.new(1 * s, 2 * s, 1 * s)
+		fbLA.Color = spec.TorsoColor
+		fbLA.CanCollide = false
+		fbLA.Parent = fbModel
+
+		local fbRA = Instance.new("Part")
+		fbRA.Name = "Right Arm"
+		fbRA.Size = Vector3.new(1 * s, 2 * s, 1 * s)
+		fbRA.Color = spec.TorsoColor
+		fbRA.CanCollide = false
+		fbRA.Parent = fbModel
+
+		local fbLL = Instance.new("Part")
+		fbLL.Name = "Left Leg"
+		fbLL.Size = Vector3.new(1 * s, 2 * s, 1 * s)
+		fbLL.Color = spec.LegColor
+		fbLL.CanCollide = false
+		fbLL.Parent = fbModel
+
+		local fbRL = Instance.new("Part")
+		fbRL.Name = "Right Leg"
+		fbRL.Size = Vector3.new(1 * s, 2 * s, 1 * s)
+		fbRL.Color = spec.LegColor
+		fbRL.CanCollide = false
+		fbRL.Parent = fbModel
+
+		local c0Root = CFrame.new(0, 0, 0)
+		local c0Neck = CFrame.new(0, 1.0 * s, 0)
+		local c0RSh = CFrame.new(1.0 * s, 0.5 * s, 0)
+		local c0LSh = CFrame.new(-1.0 * s, 0.5 * s, 0)
+		local c0RHip = CFrame.new(0.5 * s, -1.0 * s, 0)
+		local c0LHip = CFrame.new(-0.5 * s, -1.0 * s, 0)
+
+		motors = {
+			rootJoint = createMotor("RootJoint", fbRoot, fbRoot, fbTorso, c0Root, CFrame.new()),
+			neck = createMotor("Neck", fbTorso, fbTorso, fbHead, c0Neck, CFrame.new(0, -0.62 * s, 0)),
+			rShoulder = createMotor("Right Shoulder", fbTorso, fbTorso, fbRA, c0RSh, CFrame.new(-0.5 * s, 0.5 * s, 0)),
+			lShoulder = createMotor("Left Shoulder", fbTorso, fbTorso, fbLA, c0LSh, CFrame.new(0.5 * s, 0.5 * s, 0)),
+			rHip = createMotor("Right Hip", fbTorso, fbTorso, fbRL, c0RHip, CFrame.new(0, 1.0 * s, 0)),
+			lHip = createMotor("Left Hip", fbTorso, fbTorso, fbLL, c0LHip, CFrame.new(0, 1.0 * s, 0)),
+			baseC0 = { rootJoint = c0Root, neck = c0Neck, rShoulder = c0RSh, lShoulder = c0LSh, rHip = c0RHip, lHip = c0LHip },
+			targetC0 = { rootJoint = c0Root, neck = c0Neck, rShoulder = c0RSh, lShoulder = c0LSh, rHip = c0RHip, lHip = c0LHip },
+			lerpRate = 16,
+		}
+		local fbHum = Instance.new("Humanoid")
+		fbHum.RigType = Enum.HumanoidRigType.R6
+		fbHum.HipHeight = 2.0 * s
+		fbHum.Parent = fbModel
+
+		model, root, head, torso, rightArm, leftArm, humanoid = fbModel, fbRoot, fbHead, fbTorso, fbRA, fbLA, fbHum
+	end
+
 	model.Name = spec.Name
 	model:SetAttribute("IsG2Enemy", true)
 	model:SetAttribute("EnemyLevel", spec.Level)
@@ -410,109 +372,56 @@ function ShinobiNpcFactory.CreateShinobiModel(spec: NpcBuildSpec, parentFolder: 
 		model:SetAttribute("IsEndgameBoss", true)
 	end
 
-	local root = Instance.new("Part")
-	root.Name = "HumanoidRootPart"
-	root.Size = Vector3.new(2 * s, 2 * s, 1 * s)
-	root.Transparency = 1
-	root.Anchored = false
-	root.CanCollide = false
-	root.CFrame = CFrame.new(spec.SpawnPosition)
-	root.Parent = model
+	-- Modificador Elemental / Estilo (CONTENT_BLUEPRINT_1_300.md)
+	local finalMaxHealth = spec.MaxHealth
+	local finalWalkSpeed = spec.WalkSpeed
+	if spec.StyleModifier then
+		local styleCfg = BossAndEnemyConfig.StyleModifiers[spec.StyleModifier]
+		if styleCfg then
+			model:SetAttribute("EnemyStyle", styleCfg.Id)
+			model:SetAttribute("EnemyStatusTag", styleCfg.StatusTag)
+			ShinobiNpcVisuals.WeldDecor(rightArm, model, "AuraEstiloR", Vector3.new(0.36 * s, 0.36 * s, 0.36 * s), CFrame.new(0, 0, 0), styleCfg.AccentColor, Enum.Material.Neon, Enum.PartType.Ball)
+			ShinobiNpcVisuals.WeldDecor(leftArm, model, "AuraEstiloL", Vector3.new(0.36 * s, 0.36 * s, 0.36 * s), CFrame.new(0, 0, 0), styleCfg.AccentColor, Enum.Material.Neon, Enum.PartType.Ball)
+		end
+	end
 
-	local torso = Instance.new("Part")
-	torso.Name = "Torso"
-	torso.Size = Vector3.new(2 * s, 2 * s, 1 * s)
-	torso.Color = spec.TorsoColor
-	torso.Material = Enum.Material.Fabric
-	torso.CFrame = root.CFrame
-	torso.Parent = model
+	-- Affixes de Elite & Endgame (Nv. 60+)
+	local hasExplosivo = false
+	local hasRegenerativo = false
+	if spec.Affixes and #spec.Affixes > 0 then
+		model:SetAttribute("EnemyAffixes", table.concat(spec.Affixes, ","))
+		for _, affixId in spec.Affixes do
+			local aCfg = BossAndEnemyConfig.EnemyModifiers.Affixes[affixId]
+			if aCfg then
+				if affixId == "Blindado" then
+					finalMaxHealth = math.round(finalMaxHealth * 1.25)
+					model:SetAttribute("PoiseMult", aCfg.PoiseMult or 1.6)
+				elseif affixId == "Veloz" then
+					finalWalkSpeed = finalWalkSpeed * 1.15
+					model:SetAttribute("DashCdMult", aCfg.DashCdMult or 0.65)
+				elseif affixId == "Explosivo" then
+					hasExplosivo = true
+				elseif affixId == "Regenerativo" then
+					hasRegenerativo = true
+					model:SetAttribute("RegenPctPerSec", aCfg.RegenPctPerSec or 0.015)
+				elseif affixId == "MestreParry" then
+					model:SetAttribute("ParryChance", aCfg.ParryChance or 0.35)
+				end
+			end
+		end
+	end
 
-	local head = Instance.new("Part")
-	head.Name = "Head"
-	head.Size = Vector3.new(1.25 * s, 1.25 * s, 1.25 * s)
-	head.Color = spec.SkinColor
-	head.CanCollide = false
-	head.CFrame = root.CFrame * CFrame.new(0, 1.62 * s, 0)
-	head.Parent = model
-
-	local leftArm = Instance.new("Part")
-	leftArm.Name = "Left Arm"
-	leftArm.Size = Vector3.new(1 * s, 2 * s, 1 * s)
-	leftArm.Color = spec.TorsoColor
-	leftArm.Material = Enum.Material.Fabric
-	leftArm.CanCollide = false
-	leftArm.CFrame = root.CFrame * CFrame.new(-1.5 * s, 0, 0)
-	leftArm.Parent = model
-
-	local rightArm = Instance.new("Part")
-	rightArm.Name = "Right Arm"
-	rightArm.Size = Vector3.new(1 * s, 2 * s, 1 * s)
-	rightArm.Color = spec.TorsoColor
-	rightArm.Material = Enum.Material.Fabric
-	rightArm.CanCollide = false
-	rightArm.CFrame = root.CFrame * CFrame.new(1.5 * s, 0, 0)
-	rightArm.Parent = model
-
-	local leftLeg = Instance.new("Part")
-	leftLeg.Name = "Left Leg"
-	leftLeg.Size = Vector3.new(1 * s, 2 * s, 1 * s)
-	leftLeg.Color = spec.LegColor
-	leftLeg.Material = Enum.Material.Fabric
-	leftLeg.CanCollide = false
-	leftLeg.CFrame = root.CFrame * CFrame.new(-0.5 * s, -2 * s, 0)
-	leftLeg.Parent = model
-
-	local rightLeg = Instance.new("Part")
-	rightLeg.Name = "Right Leg"
-	rightLeg.Size = Vector3.new(1 * s, 2 * s, 1 * s)
-	rightLeg.Color = spec.LegColor
-	rightLeg.Material = Enum.Material.Fabric
-	rightLeg.CanCollide = false
-	rightLeg.CFrame = root.CFrame * CFrame.new(0.5 * s, -2 * s, 0)
-	rightLeg.Parent = model
-
-	-- Articulações Motor6D padrão R6
-	local c0Root = CFrame.new(0, 0, 0)
-	local c0Neck = CFrame.new(0, 1.0 * s, 0)
-	local c0RSh = CFrame.new(1.0 * s, 0.5 * s, 0)
-	local c0LSh = CFrame.new(-1.0 * s, 0.5 * s, 0)
-	local c0RHip = CFrame.new(0.5 * s, -1.0 * s, 0)
-	local c0LHip = CFrame.new(-0.5 * s, -1.0 * s, 0)
-
-	local motors: NpcMotorSet = {
-		rootJoint = createMotor("RootJoint", root, root, torso, c0Root, CFrame.new()),
-		neck = createMotor("Neck", torso, torso, head, c0Neck, CFrame.new(0, -0.62 * s, 0)),
-		rShoulder = createMotor("Right Shoulder", torso, torso, rightArm, c0RSh, CFrame.new(-0.5 * s, 0.5 * s, 0)),
-		lShoulder = createMotor("Left Shoulder", torso, torso, leftArm, c0LSh, CFrame.new(0.5 * s, 0.5 * s, 0)),
-		rHip = createMotor("Right Hip", torso, torso, rightLeg, c0RHip, CFrame.new(0, 1.0 * s, 0)),
-		lHip = createMotor("Left Hip", torso, torso, leftLeg, c0LHip, CFrame.new(0, 1.0 * s, 0)),
-		baseC0 = {
-			rootJoint = c0Root,
-			neck = c0Neck,
-			rShoulder = c0RSh,
-			lShoulder = c0LSh,
-			rHip = c0RHip,
-			lHip = c0LHip,
-		},
-	}
-
-	attachArchetypeVisuals(model, head, torso, leftArm, rightArm, rightLeg, spec, s)
-
-	local humanoid = Instance.new("Humanoid")
-	humanoid.RigType = Enum.HumanoidRigType.R6
-	humanoid.MaxHealth = spec.MaxHealth
-	humanoid.Health = spec.MaxHealth
-	humanoid.WalkSpeed = spec.WalkSpeed
-	humanoid.HipHeight = 2.0 * s
+	humanoid.MaxHealth = finalMaxHealth
+	humanoid.Health = finalMaxHealth
+	humanoid.WalkSpeed = finalWalkSpeed
 	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-	humanoid.Parent = model
 
-	createBillboard(head, spec.DisplayName, spec.Subtitle, spec.AccentColor, humanoid, spec.IsBoss == true)
+	ShinobiNpcVisuals.CreateBillboard(head, spec.DisplayName, spec.Subtitle, spec.AccentColor, humanoid, spec.IsBoss == true)
 
 	model.PrimaryPart = root
 	model.Parent = parentFolder
 
-	return {
+	local built: BuiltShinobiNpc = {
 		model = model,
 		humanoid = humanoid,
 		root = root,
@@ -520,32 +429,99 @@ function ShinobiNpcFactory.CreateShinobiModel(spec: NpcBuildSpec, parentFolder: 
 		motors = motors,
 		busyUntil = 0,
 	}
+
+	-- Monitoramento de Affixes reativos (Explosivo em <= 30% HP e Regenerativo fora de combate)
+	local lastDamageTime = os.clock()
+	local prevHealth = finalMaxHealth
+	local explosiveTriggered = false
+	if hasExplosivo or hasRegenerativo then
+		humanoid.HealthChanged:Connect(function(newHp: number)
+			if newHp < prevHealth then
+				lastDamageTime = os.clock()
+			end
+			prevHealth = newHp
+			if hasExplosivo and not explosiveTriggered and newHp > 0 and newHp <= finalMaxHealth * 0.30 then
+				explosiveTriggered = true
+				local aCfg = BossAndEnemyConfig.EnemyModifiers.Affixes.Explosivo
+				local telegraph = (aCfg and aCfg.TelegraphSec) or 1.2
+				ShinobiNpcFactory.FlashTelegraph(built, Color3.fromRGB(255, 92, 42), telegraph)
+				task.delay(telegraph, function()
+					if not model.Parent or humanoid.Health <= 0 or not root.Parent then
+						return
+					end
+					jutsuVFXRemote:FireAllClients("KatonExplosion", root.Position, 16)
+					for _, p in game:GetService("Players"):GetPlayers() do
+						local char = p.Character
+						local pRoot = char and char:FindFirstChild("HumanoidRootPart")
+						local pHum = char and char:FindFirstChildOfClass("Humanoid")
+						if char and pRoot and pRoot:IsA("BasePart") and pHum and pHum.Health > 0 then
+							local delta = pRoot.Position - root.Position
+							if delta.Magnitude <= 16 then
+								local push = Vector3.new(delta.X, 0, delta.Z)
+								CombatBridge.ApplyNpcHit({
+									targetModel = char,
+									targetHum = pHum,
+									targetRoot = pRoot,
+									attackerRoot = root,
+									damage = math.max(18, math.round(spec.Level * 0.45)),
+									knockback = 52,
+									upwardKnockback = 18,
+									isFinisher = true,
+									blockStaminaCost = CombatConfig.BlockHitStaminaCost + 16,
+									breaksGuard = true,
+									hitPosition = pRoot.Position,
+									pushDir = if push.Magnitude > 0.1 then push.Unit else root.CFrame.LookVector,
+									sourceType = "Jutsu",
+								})
+							end
+						end
+					end
+				end)
+			end
+		end)
+		if hasRegenerativo then
+			task.spawn(function()
+				while model.Parent and humanoid.Health > 0 do
+					task.wait(1.0)
+					if os.clock() - lastDamageTime >= 4.0 and humanoid.Health < humanoid.MaxHealth then
+						humanoid.Health = math.min(humanoid.MaxHealth, humanoid.Health + humanoid.MaxHealth * 0.015)
+					end
+				end
+			end)
+		end
+	end
+
+	table.insert(animatedNpcs, built)
+	return built
 end
 
 --------------------------------------------------------------------------------
--- Animações Motor6D (Corrida, Ataque Rápido, Ataque Forte, Shuriken, Selos, Guarda)
+-- Animações Motor6D interpoladas (Corrida, Ataque Rápido/Forte, Shuriken, Selos, Guarda)
 --------------------------------------------------------------------------------
 
 function ShinobiNpcFactory.ResetPose(motors: NpcMotorSet)
-	motors.rootJoint.C0 = motors.baseC0.rootJoint
-	motors.neck.C0 = motors.baseC0.neck
-	motors.rShoulder.C0 = motors.baseC0.rShoulder
-	motors.lShoulder.C0 = motors.baseC0.lShoulder
-	motors.rHip.C0 = motors.baseC0.rHip
-	motors.lHip.C0 = motors.baseC0.lHip
+	motors.targetC0.rootJoint = motors.baseC0.rootJoint
+	motors.targetC0.neck = motors.baseC0.neck
+	motors.targetC0.rShoulder = motors.baseC0.rShoulder
+	motors.targetC0.lShoulder = motors.baseC0.lShoulder
+	motors.targetC0.rHip = motors.baseC0.rHip
+	motors.targetC0.lHip = motors.baseC0.lHip
+	motors.lerpRate = 14
 end
 
 function ShinobiNpcFactory.UpdateLocomotionPose(npc: BuiltShinobiNpc, now: number)
-	if now < npc.busyUntil or not npc.root.Parent then
+	if now < npc.busyUntil or not npc.root.Parent or not npc.motors then
 		return
 	end
 	local motors = npc.motors
 	if npc.model:GetAttribute("IsDefending") == true then
-		motors.rootJoint.C0 = motors.baseC0.rootJoint * CFrame.Angles(math.rad(-10), math.rad(16), 0)
-		motors.rShoulder.C0 = motors.baseC0.rShoulder * CFrame.Angles(math.rad(88), math.rad(-26), 0)
-		motors.lShoulder.C0 = motors.baseC0.lShoulder * CFrame.Angles(math.rad(88), math.rad(26), 0)
-		motors.rHip.C0 = motors.baseC0.rHip * CFrame.Angles(math.rad(-16), 0, 0)
-		motors.lHip.C0 = motors.baseC0.lHip * CFrame.Angles(math.rad(16), 0, 0)
+		motors.targetC0.rootJoint = motors.baseC0.rootJoint * CFrame.Angles(math.rad(-10), math.rad(16), 0)
+		motors.targetC0.neck = motors.baseC0.neck * CFrame.Angles(math.rad(8), math.rad(-16), 0)
+		motors.targetC0.rShoulder = motors.baseC0.rShoulder * CFrame.Angles(math.rad(88), math.rad(-26), 0)
+		motors.targetC0.lShoulder = motors.baseC0.lShoulder * CFrame.Angles(math.rad(88), math.rad(26), 0)
+		motors.targetC0.rHip = motors.baseC0.rHip * CFrame.Angles(math.rad(-16), 0, 0)
+		motors.targetC0.lHip = motors.baseC0.lHip * CFrame.Angles(math.rad(16), 0, 0)
+		motors.lerpRate = 18
 		return
 	end
 
@@ -554,46 +530,90 @@ function ShinobiNpcFactory.UpdateLocomotionPose(npc: BuiltShinobiNpc, now: numbe
 	if horiz > 1.5 then
 		local swing = math.sin(now * 10)
 		-- Corrida Shinobi inclinada para frente com braços para trás
-		motors.rootJoint.C0 = motors.baseC0.rootJoint * CFrame.Angles(math.rad(-18), 0, 0)
-		motors.neck.C0 = motors.baseC0.neck * CFrame.Angles(math.rad(16), 0, 0)
-		motors.rShoulder.C0 = motors.baseC0.rShoulder * CFrame.Angles(math.rad(-58), 0, math.rad(14))
-		motors.lShoulder.C0 = motors.baseC0.lShoulder * CFrame.Angles(math.rad(-58), 0, math.rad(-14))
-		motors.rHip.C0 = motors.baseC0.rHip * CFrame.Angles(math.rad(swing * 44), 0, 0)
-		motors.lHip.C0 = motors.baseC0.lHip * CFrame.Angles(math.rad(-swing * 44), 0, 0)
+		motors.targetC0.rootJoint = motors.baseC0.rootJoint * CFrame.Angles(math.rad(-18), 0, 0)
+		motors.targetC0.neck = motors.baseC0.neck * CFrame.Angles(math.rad(16), 0, 0)
+		motors.targetC0.rShoulder = motors.baseC0.rShoulder * CFrame.Angles(math.rad(-58), 0, math.rad(14))
+		motors.targetC0.lShoulder = motors.baseC0.lShoulder * CFrame.Angles(math.rad(-58), 0, math.rad(-14))
+		motors.targetC0.rHip = motors.baseC0.rHip * CFrame.Angles(math.rad(swing * 44), 0, 0)
+		motors.targetC0.lHip = motors.baseC0.lHip * CFrame.Angles(math.rad(-swing * 44), 0, 0)
+		motors.lerpRate = 16
 	else
 		ShinobiNpcFactory.ResetPose(motors)
 	end
 end
 
+local function flashTelegraph(npc: BuiltShinobiNpc, color: Color3, duration: number)
+	if not npc.model.Parent then
+		return
+	end
+	combatVFXRemote:FireAllClients("DummyCounterTelegraph", npc.root)
+	local hl = Instance.new("Highlight")
+	hl.Name = "NpcTelegraphHighlight"
+	hl.FillColor = color
+	hl.FillTransparency = 0.55
+	hl.OutlineColor = color
+	hl.OutlineTransparency = 0.05
+	hl.DepthMode = Enum.HighlightDepthMode.Occluded
+	hl.Parent = npc.model
+	task.delay(duration, function()
+		if hl.Parent then
+			hl:Destroy()
+		end
+	end)
+end
+
+function ShinobiNpcFactory.FlashTelegraph(npc: BuiltShinobiNpc, color: Color3, duration: number)
+	flashTelegraph(npc, color, duration)
+end
+
 local function playActionPose(npc: BuiltShinobiNpc, pose: string, duration: number)
 	npc.busyUntil = os.clock() + duration
 	local m = npc.motors
+	if not m then
+		return
+	end
+	m.lerpRate = 24
 	if pose == "Light1" then
-		m.rootJoint.C0 = m.baseC0.rootJoint * CFrame.Angles(math.rad(-14), math.rad(34), 0)
-		m.rShoulder.C0 = m.baseC0.rShoulder * CFrame.Angles(math.rad(96), math.rad(14), 0)
-		m.lShoulder.C0 = m.baseC0.lShoulder * CFrame.Angles(math.rad(48), math.rad(-24), 0)
+		m.targetC0.rootJoint = m.baseC0.rootJoint * CFrame.Angles(math.rad(-14), math.rad(36), 0)
+		m.targetC0.neck = m.baseC0.neck * CFrame.Angles(math.rad(10), math.rad(-30), 0)
+		m.targetC0.rShoulder = m.baseC0.rShoulder * CFrame.Angles(math.rad(96), math.rad(16), 0)
+		m.targetC0.lShoulder = m.baseC0.lShoulder * CFrame.Angles(math.rad(48), math.rad(-24), 0)
+		m.targetC0.rHip = m.baseC0.rHip * CFrame.Angles(math.rad(-18), 0, 0)
+		m.targetC0.lHip = m.baseC0.lHip * CFrame.Angles(math.rad(22), 0, 0)
 	elseif pose == "Light2" then
-		m.rootJoint.C0 = m.baseC0.rootJoint * CFrame.Angles(math.rad(-16), math.rad(-38), 0)
-		m.lShoulder.C0 = m.baseC0.lShoulder * CFrame.Angles(math.rad(96), math.rad(-18), 0)
-		m.rShoulder.C0 = m.baseC0.rShoulder * CFrame.Angles(math.rad(-20), 0, math.rad(16))
+		m.targetC0.rootJoint = m.baseC0.rootJoint * CFrame.Angles(math.rad(-16), math.rad(-40), 0)
+		m.targetC0.neck = m.baseC0.neck * CFrame.Angles(math.rad(10), math.rad(32), 0)
+		m.targetC0.lShoulder = m.baseC0.lShoulder * CFrame.Angles(math.rad(96), math.rad(-18), 0)
+		m.targetC0.rShoulder = m.baseC0.rShoulder * CFrame.Angles(math.rad(-22), 0, math.rad(16))
+		m.targetC0.rHip = m.baseC0.rHip * CFrame.Angles(math.rad(22), 0, 0)
+		m.targetC0.lHip = m.baseC0.lHip * CFrame.Angles(math.rad(-18), 0, 0)
 	elseif pose == "HeavyWind" then
-		m.rootJoint.C0 = m.baseC0.rootJoint * CFrame.Angles(math.rad(-18), math.rad(-42), 0)
-		m.rShoulder.C0 = m.baseC0.rShoulder * CFrame.Angles(math.rad(-44), math.rad(-20), math.rad(24))
-		m.lShoulder.C0 = m.baseC0.lShoulder * CFrame.Angles(math.rad(76), 0, 0)
+		m.lerpRate = 16
+		m.targetC0.rootJoint = m.baseC0.rootJoint * CFrame.Angles(math.rad(-20), math.rad(-46), 0)
+		m.targetC0.neck = m.baseC0.neck * CFrame.Angles(math.rad(14), math.rad(40), 0)
+		m.targetC0.rShoulder = m.baseC0.rShoulder * CFrame.Angles(math.rad(-46), math.rad(-24), math.rad(26))
+		m.targetC0.lShoulder = m.baseC0.lShoulder * CFrame.Angles(math.rad(78), 0, 0)
+		m.targetC0.rHip = m.baseC0.rHip * CFrame.Angles(math.rad(-24), 0, 0)
+		m.targetC0.lHip = m.baseC0.lHip * CFrame.Angles(math.rad(28), 0, 0)
 	elseif pose == "HeavyStrike" then
-		m.rootJoint.C0 = m.baseC0.rootJoint * CFrame.Angles(math.rad(-24), math.rad(56), 0)
-		m.rShoulder.C0 = m.baseC0.rShoulder * CFrame.Angles(math.rad(108), math.rad(22), 0)
-		m.lShoulder.C0 = m.baseC0.lShoulder * CFrame.Angles(math.rad(-48), 0, math.rad(-18))
-		m.rHip.C0 = m.baseC0.rHip * CFrame.Angles(math.rad(-28), 0, 0)
-		m.lHip.C0 = m.baseC0.lHip * CFrame.Angles(math.rad(34), 0, 0)
+		m.lerpRate = 30
+		m.targetC0.rootJoint = m.baseC0.rootJoint * CFrame.Angles(math.rad(-26), math.rad(58), 0)
+		m.targetC0.neck = m.baseC0.neck * CFrame.Angles(math.rad(16), math.rad(-48), 0)
+		m.targetC0.rShoulder = m.baseC0.rShoulder * CFrame.Angles(math.rad(108), math.rad(24), 0)
+		m.targetC0.lShoulder = m.baseC0.lShoulder * CFrame.Angles(math.rad(-50), 0, math.rad(-20))
+		m.targetC0.rHip = m.baseC0.rHip * CFrame.Angles(math.rad(-30), 0, 0)
+		m.targetC0.lHip = m.baseC0.lHip * CFrame.Angles(math.rad(36), 0, 0)
 	elseif pose == "Shuriken" then
-		m.rootJoint.C0 = m.baseC0.rootJoint * CFrame.Angles(math.rad(-16), math.rad(46), 0)
-		m.rShoulder.C0 = m.baseC0.rShoulder * CFrame.Angles(math.rad(92), math.rad(34), 0)
-		m.lShoulder.C0 = m.baseC0.lShoulder * CFrame.Angles(math.rad(-32), 0, math.rad(-16))
+		m.targetC0.rootJoint = m.baseC0.rootJoint * CFrame.Angles(math.rad(-16), math.rad(46), 0)
+		m.targetC0.neck = m.baseC0.neck * CFrame.Angles(math.rad(10), math.rad(-38), 0)
+		m.targetC0.rShoulder = m.baseC0.rShoulder * CFrame.Angles(math.rad(92), math.rad(34), 0)
+		m.targetC0.lShoulder = m.baseC0.lShoulder * CFrame.Angles(math.rad(-32), 0, math.rad(-16))
 	elseif pose == "HandSeals" then
-		m.rootJoint.C0 = m.baseC0.rootJoint * CFrame.Angles(math.rad(-8), 0, 0)
-		m.rShoulder.C0 = m.baseC0.rShoulder * CFrame.Angles(math.rad(68), math.rad(-36), 0)
-		m.lShoulder.C0 = m.baseC0.lShoulder * CFrame.Angles(math.rad(68), math.rad(36), 0)
+		m.lerpRate = 18
+		m.targetC0.rootJoint = m.baseC0.rootJoint * CFrame.Angles(math.rad(-8), 0, 0)
+		m.targetC0.neck = m.baseC0.neck
+		m.targetC0.rShoulder = m.baseC0.rShoulder * CFrame.Angles(math.rad(68), math.rad(-36), 0)
+		m.targetC0.lShoulder = m.baseC0.lShoulder * CFrame.Angles(math.rad(68), math.rad(36), 0)
 	end
 end
 
@@ -632,6 +652,22 @@ local function spawnNpcProjectile(
 	end
 end
 
+local function isInsideFrontHitbox(attackerRoot: BasePart, targetRoot: BasePart, maxRange: number, minDot: number): (boolean, Vector3)
+	local delta = targetRoot.Position - attackerRoot.Position
+	local dist = delta.Magnitude
+	if dist > maxRange then
+		return false, attackerRoot.CFrame.LookVector
+	end
+	local flat = Vector3.new(delta.X, 0, delta.Z)
+	if flat.Magnitude <= 0.1 then
+		return true, attackerRoot.CFrame.LookVector
+	end
+	local dir = flat.Unit
+	local look = Vector3.new(attackerRoot.CFrame.LookVector.X, 0, attackerRoot.CFrame.LookVector.Z)
+	local lookUnit = if look.Magnitude > 0.01 then look.Unit else dir
+	return lookUnit:Dot(dir) >= minDot, dir
+end
+
 function ShinobiNpcFactory.ExecuteSkill(
 	npc: BuiltShinobiNpc,
 	targetRoot: BasePart,
@@ -644,6 +680,11 @@ function ShinobiNpcFactory.ExecuteSkill(
 	end
 
 	local root = npc.root
+	local targetModel = targetRoot.Parent
+	if not targetModel or not targetModel:IsA("Model") then
+		return
+	end
+
 	local toTarget = targetRoot.Position - root.Position
 	local flatLook = Vector3.new(toTarget.X, 0, toTarget.Z)
 	if flatLook.Magnitude > 0.1 then
@@ -652,76 +693,144 @@ function ShinobiNpcFactory.ExecuteSkill(
 
 	if skill == "LightCombo" then
 		playActionPose(npc, "Light1", 0.34)
-		if toTarget.Magnitude <= 7.5 then
-			targetHum:TakeDamage(baseDamage)
+		local inRange1, dir1 = isInsideFrontHitbox(root, targetRoot, 7.6, 0.2)
+		if inRange1 then
+			CombatBridge.ApplyNpcHit({
+				targetModel = targetModel,
+				targetHum = targetHum,
+				targetRoot = targetRoot,
+				attackerRoot = root,
+				damage = baseDamage,
+				knockback = 18,
+				upwardKnockback = 4,
+				isFinisher = false,
+				blockStaminaCost = CombatConfig.BlockHitStaminaCost,
+				breaksGuard = false,
+				hitPosition = targetRoot.Position,
+				pushDir = dir1,
+				sourceType = "Taijutsu",
+			})
 		end
-		task.delay(0.24, function()
-			if npc.model.Parent and npc.humanoid.Health > 0 and targetHum.Health > 0 then
-				playActionPose(npc, "Light2", 0.32)
-				if (targetRoot.Position - root.Position).Magnitude <= 7.8 then
-					targetHum:TakeDamage(math.round(baseDamage * 1.15))
+		task.delay(0.28, function()
+			if npc.model.Parent and npc.humanoid.Health > 0 and targetHum.Health > 0 and targetRoot.Parent then
+				playActionPose(npc, "Light2", 0.34)
+				local inRange2, dir2 = isInsideFrontHitbox(root, targetRoot, 8.0, 0.15)
+				if inRange2 then
+					CombatBridge.ApplyNpcHit({
+						targetModel = targetModel,
+						targetHum = targetHum,
+						targetRoot = targetRoot,
+						attackerRoot = root,
+						damage = math.round(baseDamage * 1.15),
+						knockback = 26,
+						upwardKnockback = 8,
+						isFinisher = false,
+						blockStaminaCost = CombatConfig.BlockHitStaminaCost + 4,
+						breaksGuard = false,
+						hitPosition = targetRoot.Position,
+						pushDir = dir2,
+						sourceType = "Taijutsu",
+					})
 				end
 			end
 		end)
 	elseif skill == "HeavyStrike" then
-		-- Breve telégrafo + golpe pesado com knockback
-		playActionPose(npc, "HeavyWind", 0.34)
-		task.delay(0.32, function()
-			if npc.model.Parent and npc.humanoid.Health > 0 and targetHum.Health > 0 then
-				playActionPose(npc, "HeavyStrike", 0.44)
-				local curDelta = targetRoot.Position - root.Position
-				if curDelta.Magnitude <= 8.5 then
-					targetHum:TakeDamage(math.round(baseDamage * 1.65))
-					local pushDir = Vector3.new(curDelta.X, 0, curDelta.Z)
-					if pushDir.Magnitude > 0.1 then
-						targetRoot.AssemblyLinearVelocity = pushDir.Unit * 44 + Vector3.new(0, 14, 0)
-					end
+		-- Telégrafo claro (0.44s) para o jogador poder dar Parry (RMB), Dash (Q) ou ativar Clone
+		playActionPose(npc, "HeavyWind", 0.44)
+		flashTelegraph(npc, Color3.fromRGB(255, 92, 54), 0.44)
+		task.delay(0.44, function()
+			if npc.model.Parent and npc.humanoid.Health > 0 and targetHum.Health > 0 and targetRoot.Parent then
+				playActionPose(npc, "HeavyStrike", 0.46)
+				local inRange, pushDir = isInsideFrontHitbox(root, targetRoot, 8.8, 0.2)
+				if inRange then
+					CombatBridge.ApplyNpcHit({
+						targetModel = targetModel,
+						targetHum = targetHum,
+						targetRoot = targetRoot,
+						attackerRoot = root,
+						damage = math.round(baseDamage * 1.65),
+						knockback = 48,
+						upwardKnockback = 16,
+						isFinisher = true,
+						blockStaminaCost = CombatConfig.BlockHitStaminaCost + 18,
+						breaksGuard = true,
+						hitPosition = targetRoot.Position,
+						pushDir = pushDir,
+						sourceType = "HeavyTaijutsu",
+					})
 				end
 			end
 		end)
 	elseif skill == "Shuriken" then
-		playActionPose(npc, "Shuriken", 0.32)
+		playActionPose(npc, "Shuriken", 0.34)
 		local startPos = root.Position + Vector3.new(0, 1.0, 0) + root.CFrame.LookVector * 1.8
-		local aimDir = (targetRoot.Position - startPos)
+		local aimDir = targetRoot.Position - startPos
 		if aimDir.Magnitude > 0.1 then
 			spawnNpcProjectile(npc.model, "Shuriken", startPos, aimDir.Unit, 115, 72, math.max(5, math.round(baseDamage * 0.75)), 2.5)
 		end
 	elseif skill == "Katon" then
-		playActionPose(npc, "HandSeals", 0.45)
-		task.delay(0.42, function()
+		playActionPose(npc, "HandSeals", 0.48)
+		flashTelegraph(npc, Color3.fromRGB(255, 128, 38), 0.46)
+		task.delay(0.46, function()
 			if npc.model.Parent and npc.humanoid.Health > 0 and targetRoot.Parent then
 				local startPos = root.Position + Vector3.new(0, 1.1, 0) + root.CFrame.LookVector * 2.2
-				local aimDir = (targetRoot.Position - startPos)
+				local aimDir = targetRoot.Position - startPos
 				if aimDir.Magnitude > 0.1 then
 					spawnNpcProjectile(npc.model, "JutsuAoE", startPos, aimDir.Unit, 82, 78, math.round(baseDamage * 1.55), 9.0)
 				end
 			end
 		end)
 	elseif skill == "Futon" then
-		playActionPose(npc, "HandSeals", 0.38)
-		task.delay(0.36, function()
-			if npc.model.Parent and npc.humanoid.Health > 0 and targetHum.Health > 0 then
-				local dir = Vector3.new(targetRoot.Position.X - root.Position.X, 0, targetRoot.Position.Z - root.Position.Z)
-				local flatDir = if dir.Magnitude > 0.1 then dir.Unit else root.CFrame.LookVector
+		playActionPose(npc, "HandSeals", 0.42)
+		flashTelegraph(npc, Color3.fromRGB(132, 232, 255), 0.40)
+		task.delay(0.40, function()
+			if npc.model.Parent and npc.humanoid.Health > 0 and targetHum.Health > 0 and targetRoot.Parent then
+				local inCone, flatDir = isInsideFrontHitbox(root, targetRoot, 26, 0.35)
 				jutsuVFXRemote:FireAllClients("FutonReppushou", root.Position, flatDir, 26)
-				if (targetRoot.Position - root.Position).Magnitude <= 26 then
-					targetHum:TakeDamage(math.round(baseDamage * 1.25))
-					targetRoot.AssemblyLinearVelocity = flatDir * 52 + Vector3.new(0, 15, 0)
+				if inCone then
+					CombatBridge.ApplyNpcHit({
+						targetModel = targetModel,
+						targetHum = targetHum,
+						targetRoot = targetRoot,
+						attackerRoot = root,
+						damage = math.round(baseDamage * 1.25),
+						knockback = 54,
+						upwardKnockback = 16,
+						isFinisher = true,
+						blockStaminaCost = CombatConfig.BlockHitStaminaCost + 10,
+						breaksGuard = false,
+						hitPosition = targetRoot.Position,
+						pushDir = flatDir,
+						sourceType = "Jutsu",
+					})
 				end
 			end
 		end)
 	elseif skill == "PulseAoE" then
-		playActionPose(npc, "HandSeals", 0.40)
-		task.delay(0.38, function()
-			if npc.model.Parent and npc.humanoid.Health > 0 and targetHum.Health > 0 then
+		playActionPose(npc, "HandSeals", 0.45)
+		flashTelegraph(npc, Color3.fromRGB(224, 186, 98), 0.44)
+		task.delay(0.44, function()
+			if npc.model.Parent and npc.humanoid.Health > 0 and targetHum.Health > 0 and targetRoot.Parent then
 				jutsuVFXRemote:FireAllClients("HyugaByakugan", root.Position, 16, nil)
 				local d = targetRoot.Position - root.Position
 				if d.Magnitude <= 16 then
-					targetHum:TakeDamage(math.round(baseDamage * 1.45))
 					local push = Vector3.new(d.X, 0, d.Z)
-					if push.Magnitude > 0.1 then
-						targetRoot.AssemblyLinearVelocity = push.Unit * 48 + Vector3.new(0, 14, 0)
-					end
+					local pushUnit = if push.Magnitude > 0.1 then push.Unit else root.CFrame.LookVector
+					CombatBridge.ApplyNpcHit({
+						targetModel = targetModel,
+						targetHum = targetHum,
+						targetRoot = targetRoot,
+						attackerRoot = root,
+						damage = math.round(baseDamage * 1.45),
+						knockback = 50,
+						upwardKnockback = 15,
+						isFinisher = true,
+						blockStaminaCost = CombatConfig.BlockHitStaminaCost + 14,
+						breaksGuard = true,
+						hitPosition = targetRoot.Position,
+						pushDir = pushUnit,
+						sourceType = "Jutsu",
+					})
 				end
 			end
 		end)
@@ -735,12 +844,34 @@ function ShinobiNpcFactory.ExecuteSkill(
 	end
 end
 
--- Loop único de Heartbeat para projéteis dos NPCs (Shurikens e Jutsus AoE)
+-- Loop único de Heartbeat: interpolação suave de Motor6D + projéteis dos NPCs via CombatBridge
 RunService.Heartbeat:Connect(function(dt: number)
+	local clampedDt = math.min(dt, 0.1)
+
+	-- 1. Interpolação suave de todas as juntas Motor6D dos NPCs vivos
+	for i = #animatedNpcs, 1, -1 do
+		local npc = animatedNpcs[i]
+		if not npc.model.Parent or npc.humanoid.Health <= 0 then
+			table.remove(animatedNpcs, i)
+			continue
+		end
+		local m = npc.motors
+		if not m then
+			continue
+		end
+		local alpha = 1 - math.exp(-m.lerpRate * clampedDt)
+		m.rootJoint.C0 = m.rootJoint.C0:Lerp(m.targetC0.rootJoint, alpha)
+		m.neck.C0 = m.neck.C0:Lerp(m.targetC0.neck, alpha)
+		m.rShoulder.C0 = m.rShoulder.C0:Lerp(m.targetC0.rShoulder, alpha)
+		m.lShoulder.C0 = m.lShoulder.C0:Lerp(m.targetC0.lShoulder, alpha)
+		m.rHip.C0 = m.rHip.C0:Lerp(m.targetC0.rHip, alpha)
+		m.lHip.C0 = m.lHip.C0:Lerp(m.targetC0.lHip, alpha)
+	end
+
+	-- 2. Projéteis dos NPCs (Shurikens e Jutsus AoE integrados ao CombatBridge)
 	if #activeProjectiles == 0 then
 		return
 	end
-	local clampedDt = math.min(dt, 0.1)
 	for i = #activeProjectiles, 1, -1 do
 		local p = activeProjectiles[i]
 		local stepDist = math.min(p.speed * clampedDt, p.maxRange - p.traveled)
@@ -757,8 +888,25 @@ RunService.Heartbeat:Connect(function(dt: number)
 		if hit then
 			local hitModel = hit.Instance:FindFirstAncestorOfClass("Model")
 			local hitHum = if hitModel then hitModel:FindFirstChildOfClass("Humanoid") else nil
-			if hitHum and hitHum.Health > 0 and hitModel ~= p.ownerModel and hitModel:GetAttribute("IsG2Enemy") ~= true then
-				hitHum:TakeDamage(p.damage)
+			local hitRoot = if hitModel then hitModel:FindFirstChild("HumanoidRootPart") else nil
+			if hitModel and hitHum and hitHum.Health > 0 and hitRoot and hitRoot:IsA("BasePart")
+				and hitModel ~= p.ownerModel and hitModel:GetAttribute("IsG2Enemy") ~= true
+			then
+				CombatBridge.ApplyNpcHit({
+					targetModel = hitModel,
+					targetHum = hitHum,
+					targetRoot = hitRoot,
+					attackerRoot = p.ownerModel.PrimaryPart,
+					damage = p.damage,
+					knockback = if p.kind == "JutsuAoE" then 42 else 14,
+					upwardKnockback = if p.kind == "JutsuAoE" then 14 else 4,
+					isFinisher = p.kind == "JutsuAoE",
+					blockStaminaCost = if p.kind == "JutsuAoE" then CombatConfig.BlockHitStaminaCost + 12 else CombatConfig.BlockHitStaminaCost,
+					breaksGuard = false,
+					hitPosition = hit.Position,
+					pushDir = p.direction,
+					sourceType = if p.kind == "JutsuAoE" then "Jutsu" else "Shuriken",
+				})
 			end
 			if p.kind == "Shuriken" then
 				combatVFXRemote:FireAllClients("ShurikenHit", hit.Position, hit.Normal, hitHum ~= nil, p.id)

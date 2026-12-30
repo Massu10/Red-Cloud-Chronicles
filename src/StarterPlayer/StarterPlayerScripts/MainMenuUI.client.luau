@@ -248,101 +248,184 @@ modalAnchor.Parent = backdrop
 -- ============================================================================
 local mainMenuPanel = Instance.new("Frame")
 mainMenuPanel.Name = "MainMenuPanel"
-mainMenuPanel.AnchorPoint = Vector2.new(0.5, 0.5)
-mainMenuPanel.Position = UDim2.fromScale(0.5, 0.5)
-mainMenuPanel.Size = UDim2.fromOffset(470, 500)
+mainMenuPanel.AnchorPoint = Vector2.new(0, 0.5)
+mainMenuPanel.Position = UDim2.new(0, 36, 0.5, 0)
+mainMenuPanel.Size = UDim2.fromOffset(424, 560)
 mainMenuPanel.BackgroundColor3 = COLORS.PanelBg
-mainMenuPanel.BackgroundTransparency = 0.1
+mainMenuPanel.BackgroundTransparency = 0.14
 mainMenuPanel.BorderSizePixel = 0
 mainMenuPanel.ZIndex = 5
 mainMenuPanel.Parent = screenGui
 attachPanelScale(mainMenuPanel)
 addCorner(mainMenuPanel, 14)
-addStroke(mainMenuPanel, COLORS.Stroke, 0.72, 1.4)
-addGradient(mainMenuPanel, COLORS.PanelBgTop, COLORS.PanelBgBottom, 130)
+addStroke(mainMenuPanel, COLORS.Gold, 0.48, 1.4)
+addGradient(mainMenuPanel, Color3.fromRGB(18, 22, 34), Color3.fromRGB(9, 11, 18), 135)
 
--- Faixa superior Akatsuki / Red Cloud
+-- Faixa lateral esquerda rubra-dourada (estética anime cinemática)
 local topStripe = Instance.new("Frame")
 topStripe.Name = "TopStripe"
-topStripe.Size = UDim2.new(1, 0, 0, 5)
+topStripe.Position = UDim2.fromOffset(0, 16)
+topStripe.Size = UDim2.new(0, 4, 1, -32)
 topStripe.BackgroundColor3 = Color3.new(1, 1, 1)
 topStripe.BorderSizePixel = 0
 topStripe.ZIndex = 6
 topStripe.Parent = mainMenuPanel
-addCorner(topStripe, 14)
-addGradient(topStripe, COLORS.RedCloud, COLORS.Gold, 0)
+addCorner(topStripe, 2)
+addGradient(topStripe, COLORS.RedCloud, COLORS.Gold, 90)
 
--- Área de Logo / Título
+-- Área de Logo / Título (emblema circular + título sempre visível!)
 local logoBox = Instance.new("Frame")
 logoBox.Name = "LogoBox"
-logoBox.Position = UDim2.fromOffset(24, 24)
-logoBox.Size = UDim2.new(1, -48, 0, 128)
-logoBox.BackgroundColor3 = COLORS.CardBg
-logoBox.BackgroundTransparency = 0.35
+logoBox.Position = UDim2.fromOffset(22, 22)
+logoBox.Size = UDim2.new(1, -44, 0, 96)
+logoBox.BackgroundTransparency = 1
 logoBox.BorderSizePixel = 0
 logoBox.ZIndex = 6
 logoBox.Parent = mainMenuPanel
-addCorner(logoBox, 10)
-local logoStroke = addStroke(logoBox, Color3.new(1, 1, 1), 0.5, 1.2)
-addGradient(logoStroke, COLORS.RedCloud, COLORS.Gold, 25)
 
--- Emblema nuvem vermelha estilizada / logo de AssetRegistry se disponível
+-- Medalhão circular da Nuvem Vermelha (elimina bordas quadradas do PNG!)
 local emblemBadge = Instance.new("Frame")
 emblemBadge.Name = "CloudEmblem"
-emblemBadge.AnchorPoint = Vector2.new(0.5, 0)
-emblemBadge.Position = UDim2.new(0.5, 0, 0, 12)
-emblemBadge.Size = UDim2.fromOffset(42, 22)
-emblemBadge.BackgroundColor3 = COLORS.RedCloud
+emblemBadge.Position = UDim2.fromOffset(0, 8)
+emblemBadge.Size = UDim2.fromOffset(68, 68)
+emblemBadge.BackgroundColor3 = Color3.fromRGB(22, 16, 26)
 emblemBadge.BorderSizePixel = 0
+emblemBadge.ClipsDescendants = true
 emblemBadge.ZIndex = 7
 emblemBadge.Parent = logoBox
-addCorner(emblemBadge, 11)
-addStroke(emblemBadge, Color3.fromRGB(255, 225, 225), 0.35, 1.2)
-
-local titleLabel = Instance.new("TextLabel")
-titleLabel.Name = "GameTitle"
-titleLabel.Position = UDim2.fromOffset(12, 42)
-titleLabel.Size = UDim2.new(1, -24, 0, 40)
-titleLabel.BackgroundTransparency = 1
-titleLabel.Font = Enum.Font.GothamBlack
-titleLabel.Text = "RED CLOUD CHRONICLES"
-titleLabel.TextSize = 27
-titleLabel.TextColor3 = COLORS.TextPrimary
-titleLabel.TextStrokeColor3 = COLORS.RedCloudDark
-titleLabel.TextStrokeTransparency = 0.45
-titleLabel.ZIndex = 7
-titleLabel.Parent = logoBox
-
-local subtitleLabel = Instance.new("TextLabel")
-subtitleLabel.Name = "Subtitle"
-subtitleLabel.Position = UDim2.fromOffset(12, 84)
-subtitleLabel.Size = UDim2.new(1, -24, 0, 22)
-subtitleLabel.BackgroundTransparency = 1
-subtitleLabel.Font = Enum.Font.GothamBold
-subtitleLabel.Text = "KONOHA • MUNDO ABERTO SHINOBI"
-subtitleLabel.TextSize = 12
-subtitleLabel.TextColor3 = COLORS.Gold
-subtitleLabel.ZIndex = 7
-subtitleLabel.Parent = logoBox
+addCorner(emblemBadge, 34)
+local emblemStroke = addStroke(emblemBadge, Color3.new(1, 1, 1), 0.15, 1.8)
+addGradient(emblemStroke, COLORS.RedCloud, COLORS.Gold, 45)
 
 local logoImage = Instance.new("ImageLabel")
 logoImage.Name = "LogoImage"
 logoImage.AnchorPoint = Vector2.new(0.5, 0.5)
 logoImage.Position = UDim2.fromScale(0.5, 0.5)
-logoImage.Size = UDim2.new(1, -20, 1, -14)
+logoImage.Size = UDim2.fromScale(1.16, 1.16)
 logoImage.BackgroundTransparency = 1
 logoImage.BorderSizePixel = 0
-logoImage.ScaleType = Enum.ScaleType.Fit
-logoImage.Image = ""
-logoImage.Visible = false
+logoImage.ScaleType = Enum.ScaleType.Crop
+logoImage.Image = "rbxassetid://90880268588369"
+logoImage.Visible = true
 logoImage.ZIndex = 8
-logoImage.Parent = logoBox
+logoImage.Parent = emblemBadge
+addCorner(logoImage, 38)
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Name = "GameTitle"
+titleLabel.Position = UDim2.fromOffset(80, 10)
+titleLabel.Size = UDim2.new(1, -82, 0, 26)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Font = Enum.Font.GothamBlack
+titleLabel.Text = "RED CLOUD"
+titleLabel.TextSize = 25
+titleLabel.TextColor3 = COLORS.TextPrimary
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.TextStrokeColor3 = COLORS.RedCloudDark
+titleLabel.TextStrokeTransparency = 0.45
+titleLabel.ZIndex = 7
+titleLabel.Parent = logoBox
+
+local titleLabel2 = Instance.new("TextLabel")
+titleLabel2.Name = "GameTitle2"
+titleLabel2.Position = UDim2.fromOffset(80, 35)
+titleLabel2.Size = UDim2.new(1, -82, 0, 24)
+titleLabel2.BackgroundTransparency = 1
+titleLabel2.Font = Enum.Font.GothamBlack
+titleLabel2.Text = "CHRONICLES"
+titleLabel2.TextSize = 22
+titleLabel2.TextColor3 = COLORS.Gold
+titleLabel2.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel2.TextStrokeColor3 = Color3.fromRGB(24, 14, 10)
+titleLabel2.TextStrokeTransparency = 0.5
+titleLabel2.ZIndex = 7
+titleLabel2.Parent = logoBox
+
+local subtitleLabel = Instance.new("TextLabel")
+subtitleLabel.Name = "Subtitle"
+subtitleLabel.Position = UDim2.fromOffset(80, 62)
+subtitleLabel.Size = UDim2.new(1, -82, 0, 16)
+subtitleLabel.BackgroundTransparency = 1
+subtitleLabel.Font = Enum.Font.GothamBold
+subtitleLabel.Text = "SHINOBI OPEN WORLD RPG"
+subtitleLabel.TextSize = 10
+subtitleLabel.TextColor3 = Color3.fromRGB(224, 96, 104)
+subtitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+subtitleLabel.ZIndex = 7
+subtitleLabel.Parent = logoBox
+
+-- Card compacto com perfil do jogador no Menu Inicial
+local menuProfileCard = Instance.new("Frame")
+menuProfileCard.Name = "PlayerProfileCard"
+menuProfileCard.Position = UDim2.fromOffset(22, 122)
+menuProfileCard.Size = UDim2.new(1, -44, 0, 56)
+menuProfileCard.BackgroundColor3 = COLORS.CardBg
+menuProfileCard.BackgroundTransparency = 0.22
+menuProfileCard.BorderSizePixel = 0
+menuProfileCard.ZIndex = 6
+menuProfileCard.Parent = mainMenuPanel
+addCorner(menuProfileCard, 10)
+addStroke(menuProfileCard, COLORS.Stroke, 0.72, 1)
+
+local menuAvatar = Instance.new("ImageLabel")
+menuAvatar.Position = UDim2.fromOffset(8, 8)
+menuAvatar.Size = UDim2.fromOffset(40, 40)
+menuAvatar.BackgroundColor3 = COLORS.TrackBg
+menuAvatar.BorderSizePixel = 0
+menuAvatar.ScaleType = Enum.ScaleType.Crop
+menuAvatar.ZIndex = 7
+menuAvatar.Parent = menuProfileCard
+addCorner(menuAvatar, 20)
+addStroke(menuAvatar, COLORS.Gold, 0.35, 1.2)
+task.spawn(function()
+	local ok, thumb = pcall(Players.GetUserThumbnailAsync, Players, localPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+	if ok and typeof(thumb) == "string" and menuAvatar.Parent then
+		menuAvatar.Image = thumb
+	end
+end)
+
+local menuPlayerName = Instance.new("TextLabel")
+menuPlayerName.Position = UDim2.fromOffset(58, 9)
+menuPlayerName.Size = UDim2.new(1, -68, 0, 18)
+menuPlayerName.BackgroundTransparency = 1
+menuPlayerName.Font = Enum.Font.GothamBold
+menuPlayerName.Text = localPlayer.DisplayName
+menuPlayerName.TextSize = 13
+menuPlayerName.TextColor3 = COLORS.TextPrimary
+menuPlayerName.TextXAlignment = Enum.TextXAlignment.Left
+menuPlayerName.TextTruncate = Enum.TextTruncate.AtEnd
+menuPlayerName.ZIndex = 7
+menuPlayerName.Parent = menuProfileCard
+
+local menuPlayerMeta = Instance.new("TextLabel")
+menuPlayerMeta.Position = UDim2.fromOffset(58, 29)
+menuPlayerMeta.Size = UDim2.new(1, -68, 0, 16)
+menuPlayerMeta.BackgroundTransparency = 1
+menuPlayerMeta.Font = Enum.Font.GothamMedium
+menuPlayerMeta.Text = "Nv. 1 • Estudante da Academia • ¥ 0"
+menuPlayerMeta.TextSize = 10
+menuPlayerMeta.TextColor3 = COLORS.Gold
+menuPlayerMeta.TextXAlignment = Enum.TextXAlignment.Left
+menuPlayerMeta.TextTruncate = Enum.TextTruncate.AtEnd
+menuPlayerMeta.ZIndex = 7
+menuPlayerMeta.Parent = menuProfileCard
+
+local function refreshMenuProfileMeta()
+	local lvl = tonumber(localPlayer:GetAttribute("Level")) or 1
+	local rank = tostring(localPlayer:GetAttribute("ShinobiRank") or "Estudante da Academia")
+	local ryo = tonumber(localPlayer:GetAttribute("Ryo")) or 0
+	menuPlayerMeta.Text = string.format("Nv. %d  •  %s  •  ¥ %d Ryō", lvl, rank, ryo)
+end
+refreshMenuProfileMeta()
+for _, attrName in { "Level", "ShinobiRank", "Ryo" } do
+	localPlayer:GetAttributeChangedSignal(attrName):Connect(refreshMenuProfileMeta)
+end
 
 -- Container dos 4 botões principais
 local menuButtonsContainer = Instance.new("Frame")
 menuButtonsContainer.Name = "ButtonsContainer"
-menuButtonsContainer.Position = UDim2.fromOffset(32, 172)
-menuButtonsContainer.Size = UDim2.new(1, -64, 0, 274)
+menuButtonsContainer.Position = UDim2.fromOffset(22, 192)
+menuButtonsContainer.Size = UDim2.new(1, -44, 0, 310)
 menuButtonsContainer.BackgroundTransparency = 1
 menuButtonsContainer.ZIndex = 6
 menuButtonsContainer.Parent = mainMenuPanel
@@ -476,16 +559,10 @@ local function applyMainMenuAssetIcons(registry: any)
 	if logoId then
 		logoImage.Image = logoId
 		logoImage.Visible = true
-		emblemBadge.Visible = false
-		titleLabel.Visible = false
-		subtitleLabel.Visible = false
-	else
-		logoImage.Image = ""
-		logoImage.Visible = false
-		emblemBadge.Visible = true
-		titleLabel.Visible = true
-		subtitleLabel.Visible = true
 	end
+	emblemBadge.Visible = true
+	titleLabel.Visible = true
+	subtitleLabel.Visible = true
 
 	for _, ref in ipairs(mainMenuButtonIconRefs) do
 		local iconId = getMenuAssetIcon(registry, ref.iconKey)
@@ -528,7 +605,7 @@ footerHint.Position = UDim2.new(0.5, 0, 1, -14)
 footerHint.Size = UDim2.new(1, -48, 0, 18)
 footerHint.BackgroundTransparency = 1
 footerHint.Font = Enum.Font.GothamMedium
-footerHint.Text = "PC • [P] Pausa & Configurações   •   [I] Inventário"
+footerHint.Text = "[M] Mapa  •  [I] Inventário  •  [K] Progressão  •  [P] Pausa"
 footerHint.TextSize = 11
 footerHint.TextColor3 = COLORS.TextDim
 footerHint.ZIndex = 6
@@ -1063,40 +1140,85 @@ pausePanel.AnchorPoint = Vector2.new(0.5, 0.5)
 pausePanel.Position = UDim2.fromScale(0.5, 0.5)
 pausePanel.Size = UDim2.fromOffset(390, 400)
 pausePanel.BackgroundColor3 = COLORS.PanelBg
-pausePanel.BackgroundTransparency = 0.08
+pausePanel.BackgroundTransparency = 0.05
 pausePanel.BorderSizePixel = 0
 pausePanel.Visible = false
 pausePanel.ZIndex = 5
 pausePanel.Parent = screenGui
 attachPanelScale(pausePanel)
-addCorner(pausePanel, 12)
-addStroke(pausePanel, COLORS.Stroke, 0.72, 1.3)
-addGradient(pausePanel, COLORS.PanelBgTop, COLORS.PanelBgBottom, 125)
+addCorner(pausePanel, 14)
+addStroke(pausePanel, COLORS.Gold, 0.42, 1.5)
+addGradient(pausePanel, Color3.fromRGB(22, 26, 38), Color3.fromRGB(11, 13, 20), 135)
+
+-- Faixa decorativa rubra-dourada no topo (identidade Red Cloud Chronicles)
+local pauseTopAccent = Instance.new("Frame")
+pauseTopAccent.Size = UDim2.new(1, -24, 0, 3)
+pauseTopAccent.Position = UDim2.fromOffset(12, 0)
+pauseTopAccent.BackgroundColor3 = Color3.new(1, 1, 1)
+pauseTopAccent.BorderSizePixel = 0
+pauseTopAccent.ZIndex = 7
+pauseTopAccent.Parent = pausePanel
+addCorner(pauseTopAccent, 2)
+addGradient(pauseTopAccent, Color3.fromRGB(214, 48, 56), COLORS.Gold, 0)
 
 local pauseHeader = Instance.new("Frame")
-pauseHeader.Size = UDim2.new(1, 0, 0, 48)
+pauseHeader.Size = UDim2.new(1, 0, 0, 62)
 pauseHeader.BackgroundTransparency = 1
 pauseHeader.ZIndex = 6
 pauseHeader.Parent = pausePanel
 
+local pauseLogo = Instance.new("ImageLabel")
+pauseLogo.Position = UDim2.fromOffset(18, 12)
+pauseLogo.Size = UDim2.fromOffset(38, 38)
+pauseLogo.BackgroundColor3 = COLORS.TrackBg
+pauseLogo.BackgroundTransparency = 0.2
+pauseLogo.BorderSizePixel = 0
+pauseLogo.Image = "rbxassetid://90880268588369"
+pauseLogo.ScaleType = Enum.ScaleType.Fit
+pauseLogo.ZIndex = 7
+pauseLogo.Parent = pauseHeader
+addCorner(pauseLogo, 8)
+addStroke(pauseLogo, COLORS.Gold, 0.45, 1.1)
+
 local pauseTitle = Instance.new("TextLabel")
-pauseTitle.Position = UDim2.fromOffset(18, 0)
-pauseTitle.Size = UDim2.new(1, -110, 1, 0)
+pauseTitle.Position = UDim2.fromOffset(66, 12)
+pauseTitle.Size = UDim2.new(1, -154, 0, 20)
 pauseTitle.BackgroundTransparency = 1
-pauseTitle.Font = Enum.Font.GothamBold
-pauseTitle.Text = "PAUSA & TELEPORTES [P]"
+pauseTitle.Font = Enum.Font.GothamBlack
+pauseTitle.Text = "MENU DE PAUSA"
 pauseTitle.TextSize = 15
-pauseTitle.TextColor3 = COLORS.TextPrimary
+pauseTitle.TextColor3 = COLORS.Gold
 pauseTitle.TextXAlignment = Enum.TextXAlignment.Left
 pauseTitle.ZIndex = 7
 pauseTitle.Parent = pauseHeader
+
+local pauseSub = Instance.new("TextLabel")
+pauseSub.Position = UDim2.fromOffset(66, 33)
+pauseSub.Size = UDim2.new(1, -154, 0, 14)
+pauseSub.BackgroundTransparency = 1
+pauseSub.Font = Enum.Font.GothamMedium
+pauseSub.Text = "Red Cloud Chronicles  •  Pressione [P] para voltar"
+pauseSub.TextSize = 10
+pauseSub.TextColor3 = COLORS.TextMuted
+pauseSub.TextXAlignment = Enum.TextXAlignment.Left
+pauseSub.ZIndex = 7
+pauseSub.Parent = pauseHeader
+
+local pauseDivider = Instance.new("Frame")
+pauseDivider.Position = UDim2.fromOffset(18, 60)
+pauseDivider.Size = UDim2.new(1, -36, 0, 1)
+pauseDivider.BackgroundColor3 = COLORS.Gold
+pauseDivider.BackgroundTransparency = 0.68
+pauseDivider.BorderSizePixel = 0
+pauseDivider.ZIndex = 7
+pauseDivider.Parent = pauseHeader
 
 -- Botão discreto DEBUG (visível somente quando IsDebugAuthorized == true)
 local pauseDebugBtn = Instance.new("TextButton")
 pauseDebugBtn.Name = "DebugOpenButton"
 pauseDebugBtn.AnchorPoint = Vector2.new(1, 0.5)
-pauseDebugBtn.Position = UDim2.new(1, -14, 0.5, 0)
-pauseDebugBtn.Size = UDim2.fromOffset(68, 24)
+pauseDebugBtn.Position = UDim2.new(1, -16, 0.5, 0)
+pauseDebugBtn.Size = UDim2.fromOffset(68, 26)
 pauseDebugBtn.BackgroundColor3 = COLORS.TrackBg
 pauseDebugBtn.BorderSizePixel = 0
 pauseDebugBtn.AutoButtonColor = false
@@ -1108,12 +1230,12 @@ pauseDebugBtn.Visible = isDebugAuthorized()
 pauseDebugBtn.ZIndex = 7
 pauseDebugBtn.Parent = pauseHeader
 addCorner(pauseDebugBtn, 6)
-local dbgBtnStroke = addStroke(pauseDebugBtn, COLORS.Gold, 0.55, 1)
-wireButtonHover(pauseDebugBtn, COLORS.TrackBg, COLORS.ButtonHover, dbgBtnStroke, 0.55, 0.15)
+local dbgBtnStroke = addStroke(pauseDebugBtn, COLORS.Gold, 0.45, 1)
+wireButtonHover(pauseDebugBtn, COLORS.TrackBg, COLORS.ButtonHover, dbgBtnStroke, 0.45, 0.15)
 
 local pauseList = Instance.new("Frame")
-pauseList.Position = UDim2.fromOffset(22, 58)
-pauseList.Size = UDim2.new(1, -44, 1, -76)
+pauseList.Position = UDim2.fromOffset(20, 72)
+pauseList.Size = UDim2.new(1, -40, 1, -86)
 pauseList.BackgroundTransparency = 1
 pauseList.ZIndex = 6
 pauseList.Parent = pausePanel
@@ -1121,34 +1243,66 @@ pauseList.Parent = pausePanel
 local pauseLayout = Instance.new("UIListLayout")
 pauseLayout.FillDirection = Enum.FillDirection.Vertical
 pauseLayout.SortOrder = Enum.SortOrder.LayoutOrder
-pauseLayout.Padding = UDim.new(0, 10)
+pauseLayout.Padding = UDim.new(0, 9)
 pauseLayout.Parent = pauseList
 
-local function createPauseButton(order: number, text: string, accent: Color3, bgColor: Color3?): TextButton
-	local normalBg = bgColor or COLORS.ButtonBg
+local function createPauseButton(order: number, text: string, subtitle: string, accent: Color3, bgColor: Color3?): TextButton
+	local normalBg = bgColor or Color3.fromRGB(24, 30, 44)
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, 0, 0, 52)
+	btn.Size = UDim2.new(1, 0, 0, 50)
 	btn.BackgroundColor3 = normalBg
 	btn.BorderSizePixel = 0
 	btn.AutoButtonColor = false
-	btn.Font = Enum.Font.GothamBold
-	btn.Text = text
-	btn.TextSize = 14
-	btn.TextColor3 = COLORS.TextPrimary
+	btn.Text = ""
 	btn.LayoutOrder = order
 	btn.ZIndex = 7
 	btn.Parent = pauseList
 	addCorner(btn, 9)
 	local stroke = addStroke(btn, accent, 0.45, 1.2)
+	addGradient(btn, normalBg:Lerp(Color3.new(1, 1, 1), 0.06), normalBg:Lerp(Color3.new(0, 0, 0), 0.18), 90)
+
+	local bar = Instance.new("Frame")
+	bar.Position = UDim2.fromOffset(0, 7)
+	bar.Size = UDim2.new(0, 4, 1, -14)
+	bar.BackgroundColor3 = accent
+	bar.BorderSizePixel = 0
+	bar.ZIndex = 8
+	bar.Parent = btn
+	addCorner(bar, 2)
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Position = UDim2.fromOffset(16, 7)
+	titleLbl.Size = UDim2.new(1, -30, 0, 18)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Font = Enum.Font.GothamBold
+	titleLbl.Text = text
+	titleLbl.TextSize = 13
+	titleLbl.TextColor3 = COLORS.TextPrimary
+	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	titleLbl.ZIndex = 8
+	titleLbl.Parent = btn
+
+	local subLbl = Instance.new("TextLabel")
+	subLbl.Position = UDim2.fromOffset(16, 26)
+	subLbl.Size = UDim2.new(1, -30, 0, 14)
+	subLbl.BackgroundTransparency = 1
+	subLbl.Font = Enum.Font.GothamMedium
+	subLbl.Text = subtitle
+	subLbl.TextSize = 10
+	subLbl.TextColor3 = COLORS.TextMuted
+	subLbl.TextXAlignment = Enum.TextXAlignment.Left
+	subLbl.ZIndex = 8
+	subLbl.Parent = btn
+
 	wireButtonHover(btn, normalBg, COLORS.ButtonHover, stroke, 0.45, 0.12)
 	return btn
 end
 
-local resumeBtn = createPauseButton(1, "Continuar", COLORS.Success, Color3.fromRGB(24, 48, 38))
-local tpPlazaBtn = createPauseButton(2, "Teleportar: Praça Konoha", COLORS.ChakraCyan)
-local tpArenaBtn = createPauseButton(3, "Teleportar: Arena de Treino", COLORS.Gold)
-local pauseSettingsBtn = createPauseButton(4, "Configurações", COLORS.Stroke)
-local backToMainBtn = createPauseButton(5, "Voltar ao Menu Inicial", COLORS.Danger, COLORS.DangerBg)
+local resumeBtn = createPauseButton(1, "Continuar Aventura", "Voltar imediatamente para o jogo", COLORS.Success, Color3.fromRGB(22, 48, 38))
+local tpPlazaBtn = createPauseButton(2, "Teleportar: Praça de Konoha", "Retornar ao centro seguro da Vila da Folha", COLORS.ChakraCyan)
+local tpArenaBtn = createPauseButton(3, "Teleportar: Campo de Treinamento 7", "Ir para o Dojo, Sensei e Simulador ANBU", COLORS.Gold)
+local pauseSettingsBtn = createPauseButton(4, "Configurações & Comandos", "Qualidade de VFX, áudio e mapa de teclas", COLORS.Stroke)
+local backToMainBtn = createPauseButton(5, "Voltar ao Menu Inicial", "Acessar Customização, Loja ou trocar opções", COLORS.Danger, COLORS.DangerBg)
 
 -- ============================================================================
 -- 5. PAINEL DEBUG RESTRITO (F8 / APENAS IsDebugAuthorized == true)

@@ -12,12 +12,16 @@ local TweenService = game:GetService("TweenService")
 local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
 local G2Config = require(SharedFolder:WaitForChild("G2Config"))
 local WorldConfig = require(SharedFolder:WaitForChild("WorldConfig"))
+local QuestConfig = require(SharedFolder:WaitForChild("QuestConfig"))
+local BossAndEnemyConfig = require(SharedFolder:WaitForChild("BossAndEnemyConfig"))
 local RemotesRegistry = require(SharedFolder:WaitForChild("RemotesRegistry"))
 local CoreFolder = ServerScriptService:WaitForChild("Core")
 local PlayerDataService = require(CoreFolder:WaitForChild("PlayerDataService"))
+local QuestBridge = require(CoreFolder:WaitForChild("QuestBridge"))
 local ShinobiNpcFactory = require(CoreFolder:WaitForChild("ShinobiNpcFactory"))
 
 local g2Remote = RemotesRegistry.GetOrCreateRemoteEvent(G2Config.RemoteName)
+local worldNpcRemote = RemotesRegistry.GetOrCreateRemoteEvent("WorldNpcAction")
 
 type EnemyRecord = {
 	preset: WorldConfig.EnemyPresetConfig,
@@ -34,6 +38,7 @@ type EnemyRecord = {
 }
 
 local enemyRecords: { EnemyRecord } = {}
+local affixRng = Random.new()
 
 local enemiesFolder = workspace:FindFirstChild("InimigosMundo")
 if not enemiesFolder then
@@ -66,10 +71,27 @@ local function createEnemy(record: EnemyRecord)
 	record.generation += 1
 	local expectedGeneration = record.generation
 
+	-- Composição Data-Driven (CONTENT_BLUEPRINT_1_300.md): Estilo + Affixes por nível
+	local rolledStyle = BossAndEnemyConfig.RollStyleForLevel(preset.Level, affixRng)
+	local rolledAffixes = BossAndEnemyConfig.RollAffixesForLevel(preset.Level, affixRng)
+	local xpMult, ryoMult = BossAndEnemyConfig.ComputeRewardMultipliers(rolledAffixes)
+	local tags: { string } = {}
+	if rolledStyle then
+		table.insert(tags, rolledStyle)
+	end
+	for _, afId in rolledAffixes do
+		local aCfg = BossAndEnemyConfig.EnemyModifiers.Affixes[afId]
+		table.insert(tags, if aCfg then aCfg.Label else afId)
+	end
+	local subtitle = preset.RankLabel
+	if #tags > 0 then
+		subtitle = string.format("%s • [%s]", preset.RankLabel, table.concat(tags, " | "))
+	end
+
 	local npc = ShinobiNpcFactory.CreateShinobiModel({
 		Name = preset.Id,
 		DisplayName = string.format("%s (Nv. %d)", preset.Name, preset.Level),
-		Subtitle = preset.RankLabel,
+		Subtitle = subtitle,
 		Archetype = record.archetype,
 		Level = preset.Level,
 		MaxHealth = preset.MaxHealth,
@@ -81,6 +103,8 @@ local function createEnemy(record: EnemyRecord)
 		AccentColor = preset.AccentColor,
 		SpawnPosition = record.spawnPosition,
 		IsBoss = false,
+		StyleModifier = rolledStyle,
+		Affixes = rolledAffixes,
 	}, enemiesFolder)
 
 	CollectionService:AddTag(npc.model, "G2Enemy")
@@ -116,9 +140,10 @@ local function createEnemy(record: EnemyRecord)
 			end
 		end
 		if killer then
-			PlayerDataService.AddXp(killer, preset.XpReward)
-			PlayerDataService.AddRyo(killer, preset.RyoReward)
-			PlayerDataService.AddMissionProgress(killer, "G2_EnemyKills", 1)
+			PlayerDataService.AddXp(killer, math.round(preset.XpReward * xpMult))
+			PlayerDataService.AddRyo(killer, math.round(preset.RyoReward * ryoMult))
+			local targetKey = QuestConfig.ResolveEnemyTargetKey(preset.Id, false)
+			QuestBridge.ReportObjective(killer, targetKey, 1)
 		end
 
 		-- Loot visual flutuante coletável
@@ -319,14 +344,22 @@ local senseiNpc = ShinobiNpcFactory.CreateShinobiModel({
 }, workspace)
 senseiNpc.model:SetAttribute("IsG2Enemy", false)
 senseiNpc.root.Anchored = true
+local senseiAnchor = Instance.new("Attachment")
+senseiAnchor.Name = "SenseiPromptAnchor"
+senseiAnchor.Position = Vector3.new(0, 1.2, -1.4)
+senseiAnchor.Parent = senseiNpc.root
+
 local senseiPrompt = Instance.new("ProximityPrompt")
 senseiPrompt.Name = "SenseiPrompt"
 senseiPrompt.ActionText = "Receber Missões"
 senseiPrompt.ObjectText = "Sensei da Academia"
 senseiPrompt.HoldDuration = 0
-senseiPrompt.MaxActivationDistance = 10
+senseiPrompt.MaxActivationDistance = 14
+senseiPrompt.RequiresLineOfSight = false
+senseiPrompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
 senseiPrompt.KeyboardKeyCode = Enum.KeyCode.E
-senseiPrompt.Parent = senseiNpc.root
+senseiPrompt.UIOffset = Vector2.new(0, -14)
+senseiPrompt.Parent = senseiAnchor
 
 local lastParkourClaim: { [Player]: number } = {}
 Players.PlayerRemoving:Connect(function(player)
@@ -334,42 +367,27 @@ Players.PlayerRemoving:Connect(function(player)
 end)
 
 senseiPrompt.Triggered:Connect(function(player)
-	g2Remote:FireClient(player, "OpenMissionPanel")
+	worldNpcRemote:FireClient(player, "Open", {
+		kind = "Mission",
+		title = "Sensei da Academia",
+		subtitle = "MISSÕES RANK D & TREINO",
+		param = "Sensei",
+		canResetStats = true,
+	})
 end)
 
 g2Remote.OnServerEvent:Connect(function(player: Player, action: any, arg1: any)
 	if typeof(action) ~= "string" then
 		return
 	end
-	if action == "RequestSync" then
-		local progress: { [string]: number } = {}
-		local profile = PlayerDataService.GetProfile(player)
-		if profile then
-			for key, value in profile.RPG.MissionProgress do
-				progress[key] = value
-			end
-		end
-		g2Remote:FireClient(player, "Sync", progress)
-	elseif action == "AddProgress" and typeof(arg1) == "string" then
-		local allowed = arg1 == "G2_ParkourFinish"
-		if allowed then
+	if action == "AddProgress" and typeof(arg1) == "string" then
+		if arg1 == "G2_ParkourFinish" then
 			local now = os.clock()
 			if now - (lastParkourClaim[player] or -100) < 15 then
 				return
 			end
 			lastParkourClaim[player] = now
-			PlayerDataService.AddMissionProgress(player, arg1, 1)
+			QuestBridge.ReportObjective(player, "ParkourFinish", 1)
 		end
-	elseif action == "CompleteMission" and typeof(arg1) == "string" then
-		local ok, message = PlayerDataService.CompleteMission(player, arg1)
-		g2Remote:FireClient(player, "Notice", { Message = message, IsError = not ok })
-		local profile = PlayerDataService.GetProfile(player)
-		local progress: { [string]: number } = {}
-		if profile then
-			for key, value in profile.RPG.MissionProgress do
-				progress[key] = value
-			end
-		end
-		g2Remote:FireClient(player, "Sync", progress)
 	end
 end)

@@ -63,7 +63,12 @@ if not atmosphere then
 end
 
 local currentWeather: WorldConfig.WeatherId = "Ensolarado"
-ReplicatedStorage:SetAttribute("WorldWeather", currentWeather)
+local function syncWeatherAttributes(weather: WorldConfig.WeatherId)
+	ReplicatedStorage:SetAttribute("WorldWeather", weather)
+	local eff = (WorldConfig.WeatherCombatEffects :: any)[weather]
+	ReplicatedStorage:SetAttribute("WorldWeatherEffect", if eff then eff.Label else "")
+end
+syncWeatherAttributes(currentWeather)
 
 local function lerpColor(a: Color3, b: Color3, t: number): Color3
 	return a:Lerp(b, math.clamp(t, 0, 1))
@@ -174,7 +179,7 @@ task.spawn(function()
 			nextWeather = candidates[(rng:NextInteger(1, #candidates) % #candidates) + 1]
 		end
 		currentWeather = nextWeather
-		ReplicatedStorage:SetAttribute("WorldWeather", currentWeather)
+		syncWeatherAttributes(currentWeather)
 		updateLightingForTimeAndWeather(Lighting.ClockTime, currentWeather)
 	end
 end)

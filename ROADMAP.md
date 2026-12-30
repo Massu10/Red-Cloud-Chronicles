@@ -1,6 +1,6 @@
 # Roadmap de Desenvolvimento — Red Cloud Chronicles (Roblox Mundo Aberto)
 
-Documento vivo consolidado para acompanhar o que já foi implementado (`v1`–`v30`), a sequência lógica concluída até o endgame (`G0 → J`) e a curadoria de assets/pós-base (Parte 4).
+Documento vivo consolidado para acompanhar o que já foi implementado (`v1`–`v31`), a refatoração estrutural em blocos (`Blocos 1–5`) e o plano de conteúdo *Data-Driven* do nível 1 ao 300 detalhado em [`CONTENT_BLUEPRINT_1_300.md`](./CONTENT_BLUEPRINT_1_300.md).
 
 > **Diretriz de Plataforma:** Foco **100% em PC (teclado e mouse)** por enquanto. Nenhum tratamento para Mobile/Touch será implementado até o jogo estar redondo e fechado no PC.
 >
@@ -29,7 +29,9 @@ Documento vivo consolidado para acompanhar o que já foi implementado (`v1`–`v
 | **Etapa G** | **Expansão do Mundo Aberto & Instâncias:** Floresta Densa, **Vale do Fim, Sunagakure, Floresta da Morte**, NPCs/Lojistas/Viajantes, Ciclo Dia/Noite, Clima, Minimapa `[M]` & `StreamingEnabled` | ✅ Concluída (`v29`–`v30`) |
 | **Etapa H** | **Conteúdo Mid-Game (Nv. 60–180):** Exame Chūnin, 2º Elemento, Reações Elementais, Genéticas Base, Clãs & Party/Duelo (`[K]`) | ✅ Concluída (`v30`) |
 | **Etapa I** | **Avançado & Economia (Nv. 130–250):** *Yin/Yang*, Sub-elementos, *Trunfo Ativo `[T]`*, *Gold Sink* Forja `+1..+10` & Loja Premium | ✅ Concluída (`v30`) |
-| **Etapa J** | **Endgame (Nv. 250–300):** *Jinton/Onmyōton*, 3 Bosses Shinobi com `DropTable`/`Pity`, **Bijūs (1–10)** & **Extração da Kyuubi** | ✅ Concluída (`v30`) |
+| **Etapa J** | **Endgame (Nv. 250–300):** *Jinton/Onmyōton*, 3 Bosses Shinobi com `DropTable`/`Pity`, **Bijūs (1–10)** & **Extração da Kyuubi** | ✅ Base (`v30`) / 🔧 Em Refatoração (Bloco 5) |
+| **Refatoração Blocos 1–4** | Core Loop (Missões/Inventário/HUD), Combate PvE Real (`Parry`/`Clone`/Telégrafo) & Acabamento Visual Real de Konoha, Floresta da Folha, Floresta da Morte, Vale do Fim e Sunagakure | ✅ Concluída (local, pronto p/ teste) |
+| **Refatoração Bloco 5** | **Blueprint 1–300 Data-Driven (`CONTENT_BLUEPRINT_1_300.md`):** `BossAndEnemyConfig.luau`, Famílias/Modificadores/Affixes de Inimigos, Exames Jogáveis, 5 Arquétipos de Bosses Multi-Fase & Extração da Kyuubi Jogável | 🚧 Próximo |
 | **Pós-Base** | Adaptação para Mobile / Touch (após versão PC fechada) | 🧊 Congelada |
 
 ---
@@ -255,3 +257,24 @@ Documento vivo consolidado para acompanhar o que já foi implementado (`v1`–`v
 - [x] **Curadoria de Kits Prontos (Sem Criar do Zero):** infraestrutura `VfxKitRegistry.luau` + `BgmController.client.luau` + `tools/ASSETS_CURATION_GUIDE.md` pronta para plugar packs de *flipbooks*/*emitters* calibrados (Flipdeck / Creator Store), animações ajustadas no *Moon Animator 2* e *SFX/BGM* do Creator Hub com fallback zero-erro.
 - [x] **Libs Luau recomendadas:** `Trove.luau`, `Signal.luau`, `Spring.luau` e `VfxBudget.luau` (limpeza agressiva estilo *Scythe* respeitando `VfxQuality`) instaladas em `ReplicatedStorage/Shared` e re-exportadas via `RpgUtils.luau`. *(Camada `PlayerDataRepository` já possui SessionLock + migrações v1→v3; `ProfileStore` reservado apenas se a escala multi-place pedir.)*
 - [ ] **Pós-Base (Mobile/Touch):** descongelar somente após a versão de PC estar fechada.
+
+---
+
+## Parte 5 — Refatoração Estrutural & Alinhamento ao Blueprint 1–300 (`CONTENT_BLUEPRINT_1_300.md`)
+
+> **Diretriz:** Execução disciplinada de **1 bloco por vez**, com arquitetura orientada a dados (`BossAndEnemyConfig.luau`) consumida por `ShinobiNpcFactory`, `SpawnService` e `DropService` sem duplicação de scripts. Ver especificação completa em [`CONTENT_BLUEPRINT_1_300.md`](./CONTENT_BLUEPRINT_1_300.md).
+
+- [x] **Bloco 1 — Fundações & Sincronia (Core Loop Limpo):** `QuestConfig.luau` + `QuestServer` + `QuestBridge` + `QuestTrackerHUD`, `InventoryBridge` sincronizando compras em Ryō e drops de Boss direto no `[I]`, UI de NPCs unificada (`WorldNpcUI`) e remoção da aba de promoções por botão mágico em `[K]`.
+- [x] **Bloco 2 — Combate PvE Real:** `CombatBridge.luau` integrando 100% dos ataques de NPCs/Bosses ao `RMB Block`, `Perfect Guard / Parry`, `Guard Break` e `Auto Shadow Clone`; interpolação suave de `Motor6D.C0`, telégrafo visual pré-golpe pesado/Jutsu e hitboxes frontais direcionais.
+- [x] **Bloco 3 — Konoha Comercial & Floresta da Folha (Acabamento Visual Real):** lojas japonesas temáticas (`Tenten`, `Kakashi`, `Guia`), Quadro de Missões, calçamento/bancos, árvores gigantes com raízes radiais + escoras nos galhos, Portal Torii e placa direcional da Floresta da Folha.
+- [x] **Bloco 4 — Instâncias Extras (Acabamento Visual Real):** reconstrução completa da **Floresta da Morte** (Ponte Tenchi suspensa, Portão Zona 44, Torre Central escalonada), **Vale do Fim** (estátuas esculpidas de Hashirama/Madara, cachoeira em camadas, cais com barco, 3 ilhas de combate) e **Sunagakure** (desfiladeiro, Mansão do Kazekage, casas de adobe com cúpula, oásis com palmeiras e bazar).
+- [x] **Bloco 5 — Conteúdo Data-Driven 1–300, Exames & Bosses Jogáveis (`CONTENT_BLUEPRINT_1_300.md`):**
+  - [x] Criar `ReplicatedStorage/Shared/BossAndEnemyConfig.luau` centralizando `PityRules` (`boss_ocular`, `boss_selos`, `boss_jinton`, `kyuubi_drop`, `kyuubi_extract`), `BaseArchetype` (6 famílias), `StyleModifier` (elementais/estilos com `StatusTag`) e `EliteAffix` (`Blindado`, `Veloz`, `Explosivo`, `Regenerativo`, `MestreParry`).
+  - [x] Consumir `BossAndEnemyConfig` no `ShinobiNpcFactory` e `G2Server` para montar variantes por composição (`Família + Elemento/Estilo + Tier + Affixes`) sem duplicar scripts, com bônus de XP/Ryō e comportamentos reais (`Blindado`, `Veloz`, `Explosivo` telegraphed em `<= 30% HP` e `Regenerativo`).
+  - [x] Substituir promoções/exames por encontros jogáveis reais via NPCs (`WorldNpcUI` → Kakashi, Jiraiya, Ancião do Vale): *Exame Chūnin (Nv. 60)*, *Despertar de Linhagem (Nv. 90)*, *Exame Jōnin (Nv. 130)* e *Prova ANBU/Sannin (Nv. 180)* com Examinador real em combate cronometrado.
+  - [x] Implementar fases reais (`Fase 2 <= 60% HP` com invocação de 2 clones + `Fase 3 <= 25% HP` Overdrive Crítico) nos Bosses Endgame e **Evento Supremo Jogável de Extração da Kyuubi** (3 ondas de Ecos + Manifestação da Kurama + rolagem autoritativa `2.5%` / Hard Pity em `15` fragmentos).
+- [x] **Bloco 6A — Sistemas Complementares de RPG (`CONTENT_BLUEPRINT_1_300.md` — Parte 5):**
+  - [x] **Clima com Impacto Mecânico:** `WorldConfig.WeatherCombatEffects` + `WorldEnvironmentServer` sincronizando `WorldWeatherEffect` e `JutsuServer` aplicando bônus/penalidades elementais autoritativos (`Ensolarado` +12% Katon, `FolhasVento` +15% Futon, `Nublado` +10% Doton, `ChuvaLeve` +15% Suiton/Raiton e -8% Katon, `Neblina` +15% Inton/+12% Suiton).
+  - [x] **Quadro de Caçadas (`Bounty Board`):** contratos de caçada de alto risco integrados ao `QuestConfig` / `QuestServer` / `QuestTrackerHUD` via Kakashi, Jiraiya e Ancião do Vale.
+  - [x] **Simulador ANBU / Arena de Treino Espectral:** NPC `Operativo ANBU (Simulador)` no Campo de Treinamento 7 com 3 modos jogáveis sem custo de Ryō (*Treino de Parry*, *Eco Espelhado* no nível do jogador e *Boss Rush Espectral* de 3 rodadas).
+- [ ] **Próximos Blocos (6B / 6C):** Expansão das novas vilas/instâncias Nv. 90–249 (*Kirigakure*, *Amegakure*, *Kumogakure*, *Iwagakure*, *País do Ferro*, *Santuários Sábios* e locais originais) e controlador unificado das **Bijūs (1–8 & 10 Caudas)** documentados em [`CONTENT_BLUEPRINT_1_300.md`](./CONTENT_BLUEPRINT_1_300.md).

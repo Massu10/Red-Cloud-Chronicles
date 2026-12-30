@@ -455,12 +455,12 @@ EndgameConfig.BijuuOrder = {
 	"Jubi",
 }
 
--- Evento Supremo — Extração da Kyuubi (Etapa J)
+-- Evento Supremo — Extração da Kyuubi (alinhado ao CONTENT_BLUEPRINT_1_300.md / BossAndEnemyConfig)
 EndgameConfig.KyuubiExtraction = {
 	RequiredItemId = "PergaminhoExtracaoKyuubi",
-	BaseSuccessChance = 0.035, -- 3.5% base (validado no servidor)
-	PityBonusPerFail = 0.025, -- +2.5% a cada falha acumulada
-	GuaranteedAtPity = 20,
+	BaseSuccessChance = 0.025, -- 2.5% base (validado no servidor)
+	PityBonusPerFail = 0.0,
+	GuaranteedAtPity = 15, -- Hard Pity em 15 fragmentos
 	FailXpReward = 800,
 	FailRyoReward = 1200,
 	SuccessTitle = "Jinchūriki da Nove Caudas",
@@ -481,7 +481,7 @@ EndgameConfig.Bosses = {
 		XpReward = 650,
 		RyoReward = 520,
 		RespawnTime = 45,
-		SpawnPosition = Vector3.new(-286, 4.0, -242), -- Fundo do Bosque das Árvores Gigantes
+		SpawnPosition = Vector3.new(0, 4.0, -568), -- Fundo da Floresta da Morte (Instância)
 		TorsoColor = Color3.fromRGB(64, 34, 92),
 		AccentColor = Color3.fromRGB(184, 118, 255),
 		Drops = {
@@ -515,7 +515,7 @@ EndgameConfig.Bosses = {
 		XpReward = 1400,
 		RyoReward = 1100,
 		RespawnTime = 60,
-		SpawnPosition = Vector3.new(278, 4.0, 12), -- Fundo do Desfiladeiro das Pedras
+		SpawnPosition = Vector3.new(618, 4.0, -20), -- Santuário do Deserto em Sunagakure (Instância)
 		TorsoColor = Color3.fromRGB(224, 224, 236),
 		AccentColor = Color3.fromRGB(142, 234, 255),
 		Drops = {
@@ -549,7 +549,7 @@ EndgameConfig.Bosses = {
 		XpReward = 2200,
 		RyoReward = 1800,
 		RespawnTime = 75,
-		SpawnPosition = Vector3.new(0, 4.0, 276), -- Altar Sul da Clareira dos Renegados
+		SpawnPosition = Vector3.new(-612, 4.0, -20), -- Arena da Cachoeira no Vale do Fim (Instância)
 		TorsoColor = Color3.fromRGB(178, 42, 28),
 		AccentColor = Color3.fromRGB(255, 118, 38),
 		Drops = {

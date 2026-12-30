@@ -50,13 +50,43 @@ export type SlotDef = {
 }
 
 local EQUIP_SLOTS: { SlotDef } = {
-	{ Key = "Head", Label = "Cabeça", Aliases = { "head", "cabeca", "cabeça" } },
-	{ Key = "Torso", Label = "Tronco", Aliases = { "torso", "tronco", "chest", "body" } },
-	{ Key = "Legs", Label = "Perna", Aliases = { "legs", "leg", "perna", "pernas", "pants" } },
-	{ Key = "Feet", Label = "Pés / Sapato", Aliases = { "feet", "foot", "pes", "pés", "sapato", "shoes", "boots" } },
-	{ Key = "Weapon", Label = "Arma", Aliases = { "weapon", "arma", "melee" } },
-	{ Key = "Throwable", Label = "Arremessáveis", Aliases = { "throwable", "throwables", "arremessavel", "arremessável", "arremessaveis", "arremessáveis" } },
+	{ Key = "Head", Label = "CABEÇA", Aliases = { "head", "cabeca", "cabeça" } },
+	{ Key = "Torso", Label = "TRONCO", Aliases = { "torso", "tronco", "chest", "body" } },
+	{ Key = "Legs", Label = "PERNA", Aliases = { "legs", "leg", "perna", "pernas", "pants" } },
+	{ Key = "Feet", Label = "PÉS / SAPATO", Aliases = { "feet", "foot", "pes", "pés", "sapato", "shoes", "boots" } },
+	{ Key = "Weapon", Label = "ARMA", Aliases = { "weapon", "arma", "melee" } },
+	{ Key = "Throwable", Label = "ARREMESSÁVEIS", Aliases = { "throwable", "throwables", "arremessavel", "arremessável", "arremessaveis", "arremessáveis" } },
 }
+
+local ITEM_ICON_IDS: { [string]: string } = {
+	EstiloFolha = "rbxassetid://104368165352388",
+	ShurikenPadrao = "rbxassetid://125766887500453",
+	KatanaKenjutsu = "rbxassetid://99581581432653",
+	KunaiTreino = "rbxassetid://96929301708727",
+	SandaliaNinja = "rbxassetid://108608310896532",
+	MantoNuvemVermelha = "rbxassetid://118763447405361",
+}
+
+local function formatStatsSummary(statsBonus: { [string]: number }?): string
+	if typeof(statsBonus) ~= "table" then
+		return ""
+	end
+	local short: { [string]: string } = {
+		Vitalidade = "VIT",
+		Taijutsu = "TAI",
+		Ninjutsu = "NIN",
+		Chakra = "CHK",
+		Agilidade = "AGI",
+	}
+	local parts: { string } = {}
+	for k, v in statsBonus do
+		if typeof(v) == "number" and v ~= 0 then
+			table.insert(parts, string.format("+%d %s", v, short[k] or k))
+		end
+	end
+	table.sort(parts)
+	return table.concat(parts, "  •  ")
+end
 
 type ItemEntry = {
 	Id: string,
@@ -568,7 +598,7 @@ consLayout.SortOrder = Enum.SortOrder.LayoutOrder
 consLayout.Padding = UDim.new(0, 8)
 consLayout.Parent = consPage
 
--- Página de Loadout (2 Elementos + 1 Genética + Pool de Jutsus & Hotbar 4-0)
+-- Página de Loadout (3 Cards de Afinidade/Linhagem + Hotbar 4-0 + Grimório de Jutsus)
 local loadoutPage = Instance.new("Frame")
 loadoutPage.Name = "LoadoutPage"
 loadoutPage.Position = UDim2.fromOffset(16, 102)
@@ -577,23 +607,23 @@ loadoutPage.BackgroundTransparency = 1
 loadoutPage.Visible = false
 loadoutPage.Parent = panel
 
--- Seção 1: 2 Elementos + 1 Genética
+-- Seção 1: 3 Cards de Progressão Shinobi (1º Elemento | 2º Elemento | Linhagem)
 local loadoutConfigCard = Instance.new("Frame")
 loadoutConfigCard.Name = "ConfigCard"
-loadoutConfigCard.Size = UDim2.new(1, 0, 0, 134)
+loadoutConfigCard.Size = UDim2.new(1, 0, 0, 128)
 loadoutConfigCard.BackgroundColor3 = COLORS.CardBg
-loadoutConfigCard.BackgroundTransparency = 0.28
+loadoutConfigCard.BackgroundTransparency = 0.22
 loadoutConfigCard.BorderSizePixel = 0
 loadoutConfigCard.Parent = loadoutPage
-addCorner(loadoutConfigCard, 9)
-addStroke(loadoutConfigCard, COLORS.Stroke, 0.86, 1)
+addCorner(loadoutConfigCard, 10)
+addStroke(loadoutConfigCard, COLORS.Stroke, 0.84, 1)
 
 local loadoutConfigTitle = Instance.new("TextLabel")
-loadoutConfigTitle.Position = UDim2.fromOffset(12, 7)
-loadoutConfigTitle.Size = UDim2.new(1, -172, 0, 18)
+loadoutConfigTitle.Position = UDim2.fromOffset(14, 8)
+loadoutConfigTitle.Size = UDim2.new(1, -178, 0, 18)
 loadoutConfigTitle.BackgroundTransparency = 1
-loadoutConfigTitle.Font = Enum.Font.GothamBold
-loadoutConfigTitle.Text = "LOADOUT SHINOBI (2 ELEMENTOS + 1 GENÉTICA)"
+loadoutConfigTitle.Font = Enum.Font.GothamBlack
+loadoutConfigTitle.Text = "AFINIDADE ELEMENTAL & LINHAGEM SHINOBI"
 loadoutConfigTitle.TextSize = 11
 loadoutConfigTitle.TextColor3 = COLORS.Gold
 loadoutConfigTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -602,75 +632,51 @@ loadoutConfigTitle.Parent = loadoutConfigCard
 local applyLoadoutBtn = Instance.new("TextButton")
 applyLoadoutBtn.Name = "ApplyLoadoutButton"
 applyLoadoutBtn.AnchorPoint = Vector2.new(1, 0)
-applyLoadoutBtn.Position = UDim2.new(1, -10, 0, 5)
-applyLoadoutBtn.Size = UDim2.fromOffset(148, 24)
+applyLoadoutBtn.Position = UDim2.new(1, -10, 0, 6)
+applyLoadoutBtn.Size = UDim2.fromOffset(148, 22)
 applyLoadoutBtn.BackgroundColor3 = Color3.fromRGB(24, 48, 56)
 applyLoadoutBtn.BorderSizePixel = 0
 applyLoadoutBtn.AutoButtonColor = false
 applyLoadoutBtn.Font = Enum.Font.GothamBold
 applyLoadoutBtn.Text = "Aplicar Loadout"
-applyLoadoutBtn.TextSize = 11
+applyLoadoutBtn.TextSize = 10
 applyLoadoutBtn.TextColor3 = COLORS.ChakraCyan
+applyLoadoutBtn.Visible = false
 applyLoadoutBtn.Parent = loadoutConfigCard
 addCorner(applyLoadoutBtn, 6)
 local applyLoadoutStroke = addStroke(applyLoadoutBtn, COLORS.ChakraCyan, 0.35, 1)
 
-local function createLoadoutSelectorRow(name: string, yOffset: number, labelText: string): Frame
-	local row = Instance.new("Frame")
-	row.Name = name
-	row.Position = UDim2.fromOffset(10, yOffset)
-	row.Size = UDim2.new(1, -20, 0, 28)
-	row.BackgroundTransparency = 1
-	row.Parent = loadoutConfigCard
+local affinityCardsRow = Instance.new("Frame")
+affinityCardsRow.Name = "AffinityCardsRow"
+affinityCardsRow.Position = UDim2.fromOffset(10, 32)
+affinityCardsRow.Size = UDim2.new(1, -20, 0, 88)
+affinityCardsRow.BackgroundTransparency = 1
+affinityCardsRow.Parent = loadoutConfigCard
 
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.fromOffset(76, 28)
-	lbl.BackgroundTransparency = 1
-	lbl.Font = Enum.Font.GothamBold
-	lbl.Text = labelText
-	lbl.TextSize = 11
-	lbl.TextColor3 = COLORS.TextMuted
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.Parent = row
+local affinityCardsLayout = Instance.new("UIListLayout")
+affinityCardsLayout.FillDirection = Enum.FillDirection.Horizontal
+affinityCardsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+affinityCardsLayout.Padding = UDim.new(0, 8)
+affinityCardsLayout.Parent = affinityCardsRow
 
-	local container = Instance.new("Frame")
-	container.Name = "Options"
-	container.Position = UDim2.fromOffset(80, 0)
-	container.Size = UDim2.new(1, -80, 1, 0)
-	container.BackgroundTransparency = 1
-	container.Parent = row
-
-	local layout = Instance.new("UIListLayout")
-	layout.FillDirection = Enum.FillDirection.Horizontal
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
-	layout.Padding = UDim.new(0, 6)
-	layout.Parent = container
-
-	return container
-end
-
-local el1RowOptions = createLoadoutSelectorRow("Element1Row", 33, "Elemento 1")
-local el2RowOptions = createLoadoutSelectorRow("Element2Row", 66, "Elemento 2")
-local genRowOptions = createLoadoutSelectorRow("GeneticRow", 99, "Genética")
-
--- Seção 2: Pool de Jutsus & Hotbar (4-0)
+-- Seção 2: Hotbar (4-0) & Grimório de Jutsus Desbloqueados
 local loadoutPoolCard = Instance.new("Frame")
 loadoutPoolCard.Name = "PoolCard"
-loadoutPoolCard.Position = UDim2.fromOffset(0, 142)
-loadoutPoolCard.Size = UDim2.new(1, 0, 1, -142)
+loadoutPoolCard.Position = UDim2.fromOffset(0, 136)
+loadoutPoolCard.Size = UDim2.new(1, 0, 1, -136)
 loadoutPoolCard.BackgroundColor3 = COLORS.CardBg
-loadoutPoolCard.BackgroundTransparency = 0.28
+loadoutPoolCard.BackgroundTransparency = 0.22
 loadoutPoolCard.BorderSizePixel = 0
 loadoutPoolCard.Parent = loadoutPage
-addCorner(loadoutPoolCard, 9)
-addStroke(loadoutPoolCard, COLORS.Stroke, 0.86, 1)
+addCorner(loadoutPoolCard, 10)
+addStroke(loadoutPoolCard, COLORS.Stroke, 0.84, 1)
 
 local poolHeaderTitle = Instance.new("TextLabel")
-poolHeaderTitle.Position = UDim2.fromOffset(12, 6)
-poolHeaderTitle.Size = UDim2.new(0.55, -12, 0, 18)
+poolHeaderTitle.Position = UDim2.fromOffset(14, 8)
+poolHeaderTitle.Size = UDim2.new(0.55, -14, 0, 18)
 poolHeaderTitle.BackgroundTransparency = 1
-poolHeaderTitle.Font = Enum.Font.GothamBold
-poolHeaderTitle.Text = "POOL DE JUTSUS & HOTBAR (4–0)"
+poolHeaderTitle.Font = Enum.Font.GothamBlack
+poolHeaderTitle.Text = "GRIMÓRIO DE JUTSUS & BARRA (4–0)"
 poolHeaderTitle.TextSize = 11
 poolHeaderTitle.TextColor3 = COLORS.ChakraCyan
 poolHeaderTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -678,8 +684,8 @@ poolHeaderTitle.Parent = loadoutPoolCard
 
 local poolHeaderHint = Instance.new("TextLabel")
 poolHeaderHint.AnchorPoint = Vector2.new(1, 0)
-poolHeaderHint.Position = UDim2.new(1, -12, 0, 6)
-poolHeaderHint.Size = UDim2.new(0.45, -12, 0, 18)
+poolHeaderHint.Position = UDim2.new(1, -14, 0, 8)
+poolHeaderHint.Size = UDim2.new(0.45, -14, 0, 18)
 poolHeaderHint.BackgroundTransparency = 1
 poolHeaderHint.Font = Enum.Font.GothamMedium
 poolHeaderHint.Text = "Slots ativos: 4–0"
@@ -691,21 +697,21 @@ poolHeaderHint.Parent = loadoutPoolCard
 
 local hotbarStrip = Instance.new("Frame")
 hotbarStrip.Name = "HotbarStrip"
-hotbarStrip.Position = UDim2.fromOffset(10, 26)
-hotbarStrip.Size = UDim2.new(1, -20, 0, 22)
+hotbarStrip.Position = UDim2.fromOffset(10, 30)
+hotbarStrip.Size = UDim2.new(1, -20, 0, 34)
 hotbarStrip.BackgroundTransparency = 1
 hotbarStrip.Parent = loadoutPoolCard
 
 local hotbarStripLayout = Instance.new("UIListLayout")
 hotbarStripLayout.FillDirection = Enum.FillDirection.Horizontal
 hotbarStripLayout.SortOrder = Enum.SortOrder.LayoutOrder
-hotbarStripLayout.Padding = UDim.new(0, 4)
+hotbarStripLayout.Padding = UDim.new(0, 6)
 hotbarStripLayout.Parent = hotbarStrip
 
 local poolScroll = Instance.new("ScrollingFrame")
 poolScroll.Name = "PoolScroll"
-poolScroll.Position = UDim2.fromOffset(8, 52)
-poolScroll.Size = UDim2.new(1, -16, 1, -58)
+poolScroll.Position = UDim2.fromOffset(10, 72)
+poolScroll.Size = UDim2.new(1, -20, 1, -80)
 poolScroll.BackgroundTransparency = 1
 poolScroll.BorderSizePixel = 0
 poolScroll.ScrollBarThickness = 4
@@ -717,10 +723,10 @@ poolScroll.Parent = loadoutPoolCard
 local poolScrollLayout = Instance.new("UIListLayout")
 poolScrollLayout.FillDirection = Enum.FillDirection.Vertical
 poolScrollLayout.SortOrder = Enum.SortOrder.LayoutOrder
-poolScrollLayout.Padding = UDim.new(0, 6)
+poolScrollLayout.Padding = UDim.new(0, 8)
 poolScrollLayout.Parent = poolScroll
 
--- Página de Status / Ninja
+-- Página de Status / Ficha Shinobi (2 Colunas: Ficha & Maestria | Atributos & Progressão)
 local statusPage = Instance.new("Frame")
 statusPage.Name = "StatusPage"
 statusPage.Position = UDim2.fromOffset(16, 102)
@@ -729,40 +735,81 @@ statusPage.BackgroundTransparency = 1
 statusPage.Visible = false
 statusPage.Parent = panel
 
-local statusCard = Instance.new("Frame")
-statusCard.Size = UDim2.new(1, 0, 1, 0)
-statusCard.BackgroundColor3 = COLORS.CardBg
-statusCard.BackgroundTransparency = 0.28
-statusCard.BorderSizePixel = 0
-statusCard.Parent = statusPage
-addCorner(statusCard, 9)
-addStroke(statusCard, COLORS.Stroke, 0.86, 1)
+local statusLeftCol = Instance.new("Frame")
+statusLeftCol.Name = "StatusLeftCol"
+statusLeftCol.Size = UDim2.new(0.45, -6, 1, 0)
+statusLeftCol.BackgroundColor3 = COLORS.CardBg
+statusLeftCol.BackgroundTransparency = 0.22
+statusLeftCol.BorderSizePixel = 0
+statusLeftCol.Parent = statusPage
+addCorner(statusLeftCol, 10)
+addStroke(statusLeftCol, COLORS.Stroke, 0.84, 1)
 
-local statusTitle = Instance.new("TextLabel")
-statusTitle.Position = UDim2.fromOffset(12, 8)
-statusTitle.Size = UDim2.new(1, -24, 0, 20)
-statusTitle.BackgroundTransparency = 1
-statusTitle.Font = Enum.Font.GothamBold
-statusTitle.Text = "STATUS / NINJA"
-statusTitle.TextSize = 12
-statusTitle.TextColor3 = COLORS.Gold
-statusTitle.TextXAlignment = Enum.TextXAlignment.Left
-statusTitle.Parent = statusCard
+local statusLeftScroll = Instance.new("ScrollingFrame")
+statusLeftScroll.Name = "LeftScroll"
+statusLeftScroll.Position = UDim2.fromOffset(10, 10)
+statusLeftScroll.Size = UDim2.new(1, -20, 1, -20)
+statusLeftScroll.BackgroundTransparency = 1
+statusLeftScroll.BorderSizePixel = 0
+statusLeftScroll.ScrollBarThickness = 3
+statusLeftScroll.ScrollBarImageColor3 = COLORS.Gold
+statusLeftScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+statusLeftScroll.CanvasSize = UDim2.fromOffset(0, 0)
+statusLeftScroll.Parent = statusLeftCol
+
+local statusLeftLayout = Instance.new("UIListLayout")
+statusLeftLayout.FillDirection = Enum.FillDirection.Vertical
+statusLeftLayout.SortOrder = Enum.SortOrder.LayoutOrder
+statusLeftLayout.Padding = UDim.new(0, 8)
+statusLeftLayout.Parent = statusLeftScroll
+
+local statusRightCol = Instance.new("Frame")
+statusRightCol.Name = "StatusRightCol"
+statusRightCol.Position = UDim2.new(0.45, 6, 0, 0)
+statusRightCol.Size = UDim2.new(0.55, -6, 1, 0)
+statusRightCol.BackgroundColor3 = COLORS.CardBg
+statusRightCol.BackgroundTransparency = 0.22
+statusRightCol.BorderSizePixel = 0
+statusRightCol.Parent = statusPage
+addCorner(statusRightCol, 10)
+addStroke(statusRightCol, COLORS.Stroke, 0.84, 1)
 
 local statusScroll = Instance.new("ScrollingFrame")
-statusScroll.Position = UDim2.fromOffset(10, 34)
-statusScroll.Size = UDim2.new(1, -20, 1, -44)
+statusScroll.Name = "RightScroll"
+statusScroll.Position = UDim2.fromOffset(10, 10)
+statusScroll.Size = UDim2.new(1, -20, 1, -20)
 statusScroll.BackgroundTransparency = 1
 statusScroll.BorderSizePixel = 0
 statusScroll.ScrollBarThickness = 4
+statusScroll.ScrollBarImageColor3 = COLORS.ChakraCyan
 statusScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 statusScroll.CanvasSize = UDim2.fromOffset(0, 0)
-statusScroll.Parent = statusCard
+statusScroll.Parent = statusRightCol
 
 local statusLayout = Instance.new("UIListLayout")
 statusLayout.FillDirection = Enum.FillDirection.Vertical
-statusLayout.Padding = UDim.new(0, 8)
+statusLayout.SortOrder = Enum.SortOrder.LayoutOrder
+statusLayout.Padding = UDim.new(0, 7)
 statusLayout.Parent = statusScroll
+
+local STAT_META: { { id: string, desc: string, color: Color3 } } = {
+	{ id = "Ninjutsu", desc = "Amplifica o dano dos seus Jutsus elementais", color = COLORS.ChakraCyan },
+	{ id = "Taijutsu", desc = "Aumenta dano de combos físicos e ataque pesado", color = COLORS.Success },
+	{ id = "Chakra", desc = "Eleva o Chakra máximo e a velocidade de carga", color = Color3.fromRGB(64, 152, 255) },
+	{ id = "Agilidade", desc = "Melhora velocidade, fôlego e Stamina máxima", color = COLORS.Gold },
+	{ id = "Vitalidade", desc = "Aumenta HP máximo e resistência em combate", color = Color3.fromRGB(240, 96, 108) },
+}
+
+local MASTERY_LABELS: { [string]: { name: string, color: Color3 } } = {
+	TaijutsuLight = { name = "Taijutsu Leve", color = COLORS.Success },
+	TaijutsuHeavy = { name = "Taijutsu Pesado", color = COLORS.Gold },
+	Shuriken = { name = "Arremesso (Shuriken)", color = COLORS.ChakraCyan },
+	Katon = { name = "Katon (Fogo)", color = Color3.fromRGB(255, 96, 56) },
+	Suiton = { name = "Suiton (Água)", color = Color3.fromRGB(56, 178, 255) },
+	Raiton = { name = "Raiton (Raio)", color = Color3.fromRGB(255, 214, 68) },
+	Futon = { name = "Futon (Vento)", color = Color3.fromRGB(110, 232, 168) },
+	Doton = { name = "Doton (Terra)", color = Color3.fromRGB(196, 146, 86) },
+}
 
 local function renderStatusPage()
 	for _, conn in statusConnections do
@@ -770,16 +817,31 @@ local function renderStatusPage()
 	end
 	table.clear(statusConnections)
 
-	for _, child in statusScroll:GetChildren() do
-		if not child:IsA("UIListLayout") then
-			child:Destroy()
+	for _, container in { statusLeftScroll, statusScroll } do
+		for _, child in container:GetChildren() do
+			if not child:IsA("UIListLayout") then
+				child:Destroy()
+			end
 		end
 	end
 
 	local level = tonumber(localPlayer:GetAttribute("Level")) or 1
-	local rank = tostring(localPlayer:GetAttribute("ShinobiRank") or "Estudante")
+	local xp = tonumber(localPlayer:GetAttribute("XP")) or 0
+	local nextXp = 100 + math.max(0, level - 1) * 75
+	local xpAlpha = math.clamp(xp / math.max(1, nextXp), 0, 1)
+	local ryo = tonumber(localPlayer:GetAttribute("Ryo")) or 0
+	local rank = tostring(localPlayer:GetAttribute("ShinobiRank") or localPlayer:GetAttribute("Rank") or "Estudante")
 	local className = tostring(localPlayer:GetAttribute("StarterClass") or "Nenhuma")
 	local points = tonumber(localPlayer:GetAttribute("StatPoints")) or 0
+
+	local maxHp = 100
+	local char = localPlayer.Character
+	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+	if hum then
+		maxHp = math.floor(hum.MaxHealth + 0.5)
+	end
+	local maxChakra = math.floor((tonumber(localPlayer:GetAttribute("MaxChakra")) or 100) + 0.5)
+	local maxStamina = math.floor((tonumber(localPlayer:GetAttribute("MaxStamina")) or 100) + 0.5)
 
 	local unlockedElements: { string } = {}
 	local rawUnlockedJson = localPlayer:GetAttribute("UnlockedElementsJson")
@@ -787,7 +849,7 @@ local function renderStatusPage()
 		local okDec, decoded = pcall(HttpService.JSONDecode, HttpService, rawUnlockedJson)
 		if okDec and typeof(decoded) == "table" then
 			for _, elemId in decoded do
-				if typeof(elemId) == "string" then
+				if typeof(elemId) == "string" and elemId ~= "" and elemId ~= "Nenhum" then
 					table.insert(unlockedElements, elemId)
 				end
 			end
@@ -796,63 +858,346 @@ local function renderStatusPage()
 
 	local elemSummary = if #unlockedElements > 0 then table.concat(unlockedElements, ", ") else "Nenhum"
 
-	local summary = Instance.new("TextLabel")
-	summary.Size = UDim2.new(1, 0, 0, 56)
-	summary.BackgroundColor3 = COLORS.TrackBg
-	summary.BorderSizePixel = 0
-	summary.Font = Enum.Font.GothamBold
-	summary.Text = string.format(
-		"Nv. %d  •  %s  •  Classe: %s\nPontos disponíveis: %d  •  Elementos: %s",
-		level,
-		rank,
-		className,
-		points,
-		elemSummary
-	)
-	summary.TextSize = 12
-	summary.TextColor3 = COLORS.TextPrimary
-	summary.TextWrapped = true
-	summary.Parent = statusScroll
-	addCorner(summary, 7)
+	-- ========================================================================
+	-- COLUNA ESQUERDA: FICHA DO SHINOBI + COMBATE + MAESTRIA
+	-- ========================================================================
+	local profileBanner = Instance.new("Frame")
+	profileBanner.Size = UDim2.new(1, -2, 0, 96)
+	profileBanner.BackgroundColor3 = COLORS.TrackBg
+	profileBanner.BackgroundTransparency = 0.12
+	profileBanner.BorderSizePixel = 0
+	profileBanner.LayoutOrder = 1
+	profileBanner.Parent = statusLeftScroll
+	addCorner(profileBanner, 8)
+	addStroke(profileBanner, COLORS.Gold, 0.58, 1)
 
-	local statNames = { "Ninjutsu", "Taijutsu", "Chakra", "Agilidade", "Vitalidade" }
-	for _, statName in statNames do
+	local avatarImg = Instance.new("ImageLabel")
+	avatarImg.Position = UDim2.fromOffset(10, 10)
+	avatarImg.Size = UDim2.fromOffset(50, 50)
+	avatarImg.BackgroundColor3 = COLORS.CardBg
+	avatarImg.BorderSizePixel = 0
+	avatarImg.Image = string.format("rbxthumb://type=AvatarHeadShot&id=%d&w=150&h=150", localPlayer.UserId)
+	avatarImg.Parent = profileBanner
+	addCorner(avatarImg, 8)
+	addStroke(avatarImg, COLORS.Gold, 0.35, 1)
+
+	local playerNameLbl = Instance.new("TextLabel")
+	playerNameLbl.Position = UDim2.fromOffset(70, 10)
+	playerNameLbl.Size = UDim2.new(1, -80, 0, 18)
+	playerNameLbl.BackgroundTransparency = 1
+	playerNameLbl.Font = Enum.Font.GothamBlack
+	playerNameLbl.Text = localPlayer.DisplayName
+	playerNameLbl.TextSize = 14
+	playerNameLbl.TextColor3 = COLORS.TextPrimary
+	playerNameLbl.TextXAlignment = Enum.TextXAlignment.Left
+	playerNameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	playerNameLbl.Parent = profileBanner
+
+	local rankLine = Instance.new("TextLabel")
+	rankLine.Position = UDim2.fromOffset(70, 29)
+	rankLine.Size = UDim2.new(1, -80, 0, 16)
+	rankLine.BackgroundTransparency = 1
+	rankLine.Font = Enum.Font.GothamBold
+	rankLine.Text = string.format("Nv. %d / 300  •  %s  •  ¥ %d", level, rank, ryo)
+	rankLine.TextSize = 11
+	rankLine.TextColor3 = COLORS.Gold
+	rankLine.TextXAlignment = Enum.TextXAlignment.Left
+	rankLine.TextTruncate = Enum.TextTruncate.AtEnd
+	rankLine.Parent = profileBanner
+
+	local subInfo = Instance.new("TextLabel")
+	subInfo.Position = UDim2.fromOffset(70, 46)
+	subInfo.Size = UDim2.new(1, -80, 0, 14)
+	subInfo.BackgroundTransparency = 1
+	subInfo.Font = Enum.Font.GothamMedium
+	subInfo.Text = string.format("Classe: %s  •  Elem.: %s", className, elemSummary)
+	subInfo.TextSize = 10
+	subInfo.TextColor3 = COLORS.TextMuted
+	subInfo.TextXAlignment = Enum.TextXAlignment.Left
+	subInfo.TextTruncate = Enum.TextTruncate.AtEnd
+	subInfo.Parent = profileBanner
+
+	-- Barra de XP
+	local xpTrack = Instance.new("Frame")
+	xpTrack.Position = UDim2.fromOffset(10, 70)
+	xpTrack.Size = UDim2.new(1, -20, 0, 16)
+	xpTrack.BackgroundColor3 = Color3.fromRGB(14, 18, 28)
+	xpTrack.BorderSizePixel = 0
+	xpTrack.Parent = profileBanner
+	addCorner(xpTrack, 5)
+	addStroke(xpTrack, COLORS.ChakraCyan, 0.7, 1)
+
+	local xpFill = Instance.new("Frame")
+	xpFill.Size = UDim2.new(xpAlpha, 0, 1, 0)
+	xpFill.BackgroundColor3 = COLORS.ChakraCyan
+	xpFill.BackgroundTransparency = 0.25
+	xpFill.BorderSizePixel = 0
+	xpFill.Parent = xpTrack
+	addCorner(xpFill, 5)
+
+	local xpText = Instance.new("TextLabel")
+	xpText.Size = UDim2.fromScale(1, 1)
+	xpText.BackgroundTransparency = 1
+	xpText.Font = Enum.Font.GothamBold
+	xpText.Text = string.format("XP  %d / %d  (%d%%)", xp, nextXp, math.floor(xpAlpha * 100))
+	xpText.TextSize = 10
+	xpText.TextColor3 = COLORS.TextPrimary
+	xpText.Parent = xpTrack
+
+	-- Resumo de Recursos Derivados (HP / Chakra / Stamina)
+	local vitalsGrid = Instance.new("Frame")
+	vitalsGrid.Size = UDim2.new(1, -2, 0, 48)
+	vitalsGrid.BackgroundTransparency = 1
+	vitalsGrid.LayoutOrder = 2
+	vitalsGrid.Parent = statusLeftScroll
+
+	local vitalsLayout = Instance.new("UIListLayout")
+	vitalsLayout.FillDirection = Enum.FillDirection.Horizontal
+	vitalsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	vitalsLayout.Padding = UDim.new(0, 6)
+	vitalsLayout.Parent = vitalsGrid
+
+	local vitalDefs = {
+		{ label = "HP MÁX", val = tostring(maxHp), color = COLORS.Success },
+		{ label = "CHAKRA", val = tostring(maxChakra), color = COLORS.ChakraCyan },
+		{ label = "STAMINA", val = tostring(maxStamina), color = COLORS.Gold },
+	}
+	for idx, vDef in ipairs(vitalDefs) do
+		local tile = Instance.new("Frame")
+		tile.Size = UDim2.new(1 / 3, -4, 1, 0)
+		tile.LayoutOrder = idx
+		tile.BackgroundColor3 = COLORS.TrackBg
+		tile.BackgroundTransparency = 0.16
+		tile.BorderSizePixel = 0
+		tile.Parent = vitalsGrid
+		addCorner(tile, 7)
+		addStroke(tile, vDef.color, 0.55, 1)
+
+		local tLbl = Instance.new("TextLabel")
+		tLbl.Position = UDim2.fromOffset(0, 5)
+		tLbl.Size = UDim2.new(1, 0, 0, 14)
+		tLbl.BackgroundTransparency = 1
+		tLbl.Font = Enum.Font.GothamBold
+		tLbl.Text = vDef.label
+		tLbl.TextSize = 9
+		tLbl.TextColor3 = vDef.color
+		tLbl.Parent = tile
+
+		local vLbl = Instance.new("TextLabel")
+		vLbl.Position = UDim2.fromOffset(0, 20)
+		vLbl.Size = UDim2.new(1, 0, 0, 22)
+		vLbl.BackgroundTransparency = 1
+		vLbl.Font = Enum.Font.GothamBlack
+		vLbl.Text = vDef.val
+		vLbl.TextSize = 15
+		vLbl.TextColor3 = COLORS.TextPrimary
+		vLbl.Parent = tile
+	end
+
+	-- Maestria de Combate (somente base + elementos realmente desbloqueados)
+	local masteryTitle = Instance.new("TextLabel")
+	masteryTitle.Size = UDim2.new(1, -2, 0, 18)
+	masteryTitle.BackgroundTransparency = 1
+	masteryTitle.Font = Enum.Font.GothamBlack
+	masteryTitle.Text = "MAESTRIA DE COMBATE"
+	masteryTitle.TextSize = 10
+	masteryTitle.TextColor3 = COLORS.ChakraCyan
+	masteryTitle.TextXAlignment = Enum.TextXAlignment.Left
+	masteryTitle.LayoutOrder = 3
+	masteryTitle.Parent = statusLeftScroll
+
+	local skillsToShow: { string } = { "TaijutsuLight", "TaijutsuHeavy", "Shuriken" }
+	for _, elemId in ipairs(unlockedElements) do
+		if MASTERY_LABELS[elemId] then
+			table.insert(skillsToShow, elemId)
+		end
+	end
+
+	local thresholds = if g1Config then g1Config.MasteryThresholds else { 0, 100, 300, 600, 1000 }
+	for idx, skillName in ipairs(skillsToShow) do
+		local meta = MASTERY_LABELS[skillName] or { name = skillName, color = COLORS.ChakraCyan }
+		local mastery = tonumber(localPlayer:GetAttribute("Mastery_" .. skillName)) or 0
+		local mLevel = 0
+		local nextThresh = thresholds[#thresholds] or 1000
+		local prevThresh = 0
+		for tIdx, threshold in ipairs(thresholds) do
+			if mastery >= threshold then
+				mLevel = tIdx - 1
+				prevThresh = threshold
+				nextThresh = thresholds[tIdx + 1] or threshold
+			else
+				nextThresh = threshold
+				break
+			end
+		end
+		local span = math.max(1, nextThresh - prevThresh)
+		local mAlpha = if nextThresh <= prevThresh then 1 else math.clamp((mastery - prevThresh) / span, 0, 1)
+
+		local mCard = Instance.new("Frame")
+		mCard.Size = UDim2.new(1, -2, 0, 38)
+		mCard.BackgroundColor3 = COLORS.TrackBg
+		mCard.BackgroundTransparency = 0.2
+		mCard.BorderSizePixel = 0
+		mCard.LayoutOrder = 3 + idx
+		mCard.Parent = statusLeftScroll
+		addCorner(mCard, 7)
+		addStroke(mCard, meta.color, 0.72, 1)
+
+		local mName = Instance.new("TextLabel")
+		mName.Position = UDim2.fromOffset(10, 4)
+		mName.Size = UDim2.new(0.65, -10, 0, 16)
+		mName.BackgroundTransparency = 1
+		mName.Font = Enum.Font.GothamBold
+		mName.Text = meta.name
+		mName.TextSize = 11
+		mName.TextColor3 = COLORS.TextPrimary
+		mName.TextXAlignment = Enum.TextXAlignment.Left
+		mName.Parent = mCard
+
+		local mStat = Instance.new("TextLabel")
+		mStat.AnchorPoint = Vector2.new(1, 0)
+		mStat.Position = UDim2.new(1, -10, 0, 4)
+		mStat.Size = UDim2.new(0.35, 0, 0, 16)
+		mStat.BackgroundTransparency = 1
+		mStat.Font = Enum.Font.GothamBold
+		mStat.Text = string.format("Nv. %d • %d XP", mLevel, mastery)
+		mStat.TextSize = 10
+		mStat.TextColor3 = meta.color
+		mStat.TextXAlignment = Enum.TextXAlignment.Right
+		mStat.Parent = mCard
+
+		local mTrack = Instance.new("Frame")
+		mTrack.Position = UDim2.fromOffset(10, 25)
+		mTrack.Size = UDim2.new(1, -20, 0, 6)
+		mTrack.BackgroundColor3 = Color3.fromRGB(14, 18, 28)
+		mTrack.BorderSizePixel = 0
+		mTrack.Parent = mCard
+		addCorner(mTrack, 3)
+
+		local mFill = Instance.new("Frame")
+		mFill.Size = UDim2.new(mAlpha, 0, 1, 0)
+		mFill.BackgroundColor3 = meta.color
+		mFill.BorderSizePixel = 0
+		mFill.Parent = mTrack
+		addCorner(mFill, 3)
+	end
+
+	-- ========================================================================
+	-- COLUNA DIREITA: ATRIBUTOS SHINOBI & MARCOS DE PROGRESSÃO
+	-- ========================================================================
+	local attrHeader = Instance.new("Frame")
+	attrHeader.Size = UDim2.new(1, -2, 0, 30)
+	attrHeader.BackgroundTransparency = 1
+	attrHeader.LayoutOrder = 1
+	attrHeader.Parent = statusScroll
+
+	local attrTitle = Instance.new("TextLabel")
+	attrTitle.Size = UDim2.new(0.5, 0, 1, 0)
+	attrTitle.BackgroundTransparency = 1
+	attrTitle.Font = Enum.Font.GothamBlack
+	attrTitle.Text = "ATRIBUTOS SHINOBI"
+	attrTitle.TextSize = 11
+	attrTitle.TextColor3 = COLORS.Gold
+	attrTitle.TextXAlignment = Enum.TextXAlignment.Left
+	attrTitle.Parent = attrHeader
+
+	local pointsPill = Instance.new("TextLabel")
+	pointsPill.AnchorPoint = Vector2.new(1, 0.5)
+	pointsPill.Position = UDim2.new(1, -92, 0.5, 0)
+	pointsPill.Size = UDim2.fromOffset(108, 24)
+	pointsPill.BackgroundColor3 = if points > 0 then Color3.fromRGB(54, 42, 18) else COLORS.TrackBg
+	pointsPill.BorderSizePixel = 0
+	pointsPill.Font = Enum.Font.GothamBlack
+	pointsPill.Text = string.format("PONTOS: %d", points)
+	pointsPill.TextSize = 11
+	pointsPill.TextColor3 = if points > 0 then COLORS.Gold else COLORS.TextMuted
+	pointsPill.Parent = attrHeader
+	addCorner(pointsPill, 6)
+	addStroke(pointsPill, if points > 0 then COLORS.Gold else COLORS.Stroke, if points > 0 then 0.2 else 0.8, 1)
+
+	local reset = Instance.new("TextButton")
+	reset.AnchorPoint = Vector2.new(1, 0.5)
+	reset.Position = UDim2.new(1, 0, 0.5, 0)
+	reset.Size = UDim2.fromOffset(84, 24)
+	reset.BackgroundColor3 = COLORS.DangerBg
+	reset.BorderSizePixel = 0
+	reset.AutoButtonColor = false
+	reset.Font = Enum.Font.GothamBold
+	reset.Text = "Resetar"
+	reset.TextSize = 10
+	reset.TextColor3 = COLORS.Danger
+	reset.Parent = attrHeader
+	addCorner(reset, 6)
+	addStroke(reset, COLORS.Danger, 0.45, 1)
+	table.insert(statusConnections, reset.Activated:Connect(function()
+		sendInventoryAction("ResetStats")
+	end))
+
+	for idx, statMeta in ipairs(STAT_META) do
+		local statName = statMeta.id
 		local attrName = if statName == "Chakra" then "ChakraAttribute" else statName
 		local value = tonumber(localPlayer:GetAttribute(attrName)) or 5
 		local equipBonus = tonumber(localPlayer:GetAttribute("EquipmentBonus" .. statName)) or 0
-		local row = Instance.new("Frame")
-		row.Size = UDim2.new(1, 0, 0, 42)
-		row.BackgroundColor3 = COLORS.TrackBg
-		row.BorderSizePixel = 0
-		row.Parent = statusScroll
-		addCorner(row, 7)
 
-		local label = Instance.new("TextLabel")
-		label.Position = UDim2.fromOffset(10, 0)
-		label.Size = UDim2.new(1, -120, 1, 0)
-		label.BackgroundTransparency = 1
-		label.Font = Enum.Font.GothamBold
-		label.Text = if equipBonus > 0
-			then string.format("%s  •  %d (+%d equip)", statName, value, equipBonus)
-			else string.format("%s  •  %d", statName, value)
-		label.TextSize = 12
-		label.TextColor3 = COLORS.TextPrimary
-		label.TextXAlignment = Enum.TextXAlignment.Left
-		label.Parent = row
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, -2, 0, 52)
+		row.BackgroundColor3 = COLORS.TrackBg
+		row.BackgroundTransparency = 0.14
+		row.BorderSizePixel = 0
+		row.LayoutOrder = 1 + idx
+		row.Parent = statusScroll
+		addCorner(row, 8)
+		addStroke(row, statMeta.color, 0.68, 1)
+
+		local accent = Instance.new("Frame")
+		accent.Position = UDim2.fromOffset(6, 7)
+		accent.Size = UDim2.new(0, 4, 1, -14)
+		accent.BackgroundColor3 = statMeta.color
+		accent.BorderSizePixel = 0
+		accent.Parent = row
+		addCorner(accent, 2)
+
+		local nameLbl = Instance.new("TextLabel")
+		nameLbl.Position = UDim2.fromOffset(18, 7)
+		nameLbl.Size = UDim2.new(1, -140, 0, 18)
+		nameLbl.BackgroundTransparency = 1
+		nameLbl.Font = Enum.Font.GothamBlack
+		nameLbl.Text = if equipBonus > 0
+			then string.format("%s   %d  (+%d equip)", statName, value, equipBonus)
+			else string.format("%s   %d", statName, value)
+		nameLbl.TextSize = 13
+		nameLbl.TextColor3 = COLORS.TextPrimary
+		nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+		nameLbl.Parent = row
+
+		local descLbl = Instance.new("TextLabel")
+		descLbl.Position = UDim2.fromOffset(18, 27)
+		descLbl.Size = UDim2.new(1, -140, 0, 16)
+		descLbl.BackgroundTransparency = 1
+		descLbl.Font = Enum.Font.GothamMedium
+		descLbl.Text = statMeta.desc
+		descLbl.TextSize = 10
+		descLbl.TextColor3 = COLORS.TextMuted
+		descLbl.TextXAlignment = Enum.TextXAlignment.Left
+		descLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		descLbl.Parent = row
 
 		local plus = Instance.new("TextButton")
 		plus.AnchorPoint = Vector2.new(1, 0.5)
 		plus.Position = UDim2.new(1, -10, 0.5, 0)
-		plus.Size = UDim2.fromOffset(90, 28)
-		plus.BackgroundColor3 = if points > 0 then Color3.fromRGB(24, 48, 56) else COLORS.TrackBg
+		plus.Size = UDim2.fromOffset(82, 30)
+		plus.BackgroundColor3 = if points > 0 then statMeta.color:Lerp(COLORS.TrackBg, 0.72) else Color3.fromRGB(20, 24, 34)
 		plus.BorderSizePixel = 0
+		plus.AutoButtonColor = false
 		plus.Font = Enum.Font.GothamBold
-		plus.Text = "+1 ponto"
+		plus.Text = "+1 Ponto"
 		plus.TextSize = 11
-		plus.TextColor3 = if points > 0 then COLORS.ChakraCyan else COLORS.TextDim
+		plus.TextColor3 = if points > 0 then COLORS.TextPrimary else COLORS.TextDim
 		plus.Active = points > 0
 		plus.Parent = row
-		addCorner(plus, 6)
+		addCorner(plus, 7)
+		addStroke(plus, if points > 0 then statMeta.color else COLORS.Stroke, if points > 0 then 0.25 else 0.85, 1)
+
 		table.insert(statusConnections, plus.Activated:Connect(function()
 			if points > 0 then
 				sendInventoryAction("AllocateStat", statName)
@@ -860,79 +1205,35 @@ local function renderStatusPage()
 		end))
 	end
 
-	local reset = Instance.new("TextButton")
-	reset.Size = UDim2.new(1, 0, 0, 36)
-	reset.BackgroundColor3 = COLORS.DangerBg
-	reset.BorderSizePixel = 0
-	reset.Font = Enum.Font.GothamBold
-	reset.Text = "Resetar Atributos"
-	reset.TextSize = 12
-	reset.TextColor3 = COLORS.Danger
-	reset.Parent = statusScroll
-	addCorner(reset, 7)
-	table.insert(statusConnections, reset.Activated:Connect(function()
-		sendInventoryAction("ResetStats")
-	end))
-
-	local masteryTitle = Instance.new("TextLabel")
-	masteryTitle.Size = UDim2.new(1, 0, 0, 22)
-	masteryTitle.BackgroundTransparency = 1
-	masteryTitle.Font = Enum.Font.GothamBold
-	masteryTitle.Text = "MAESTRIA"
-	masteryTitle.TextSize = 11
-	masteryTitle.TextColor3 = COLORS.ChakraCyan
-	masteryTitle.TextXAlignment = Enum.TextXAlignment.Left
-	masteryTitle.Parent = statusScroll
-
-	for _, skillName in { "TaijutsuLight", "TaijutsuHeavy", "Shuriken", "Katon", "Suiton", "Raiton", "Futon", "Doton" } do
-		local mastery = tonumber(localPlayer:GetAttribute("Mastery_" .. skillName)) or 0
-		local mLevel = 0
-		local thresholds = if g1Config then g1Config.MasteryThresholds else { 0, 100, 300, 600, 1000 }
-		for _, threshold in thresholds do
-			if mastery >= threshold then
-				mLevel += 1
-			else
-				break
-			end
-		end
-		mLevel = math.max(0, mLevel - 1)
-		local row = Instance.new("TextLabel")
-		row.Size = UDim2.new(1, 0, 0, 28)
-		row.BackgroundColor3 = COLORS.TrackBg
-		row.BorderSizePixel = 0
-		row.Font = Enum.Font.GothamMedium
-		row.Text = string.format("%s  •  Nv. %d  •  %d EXP", skillName, mLevel, mastery)
-		row.TextSize = 11
-		row.TextColor3 = COLORS.TextPrimary
-		row.Parent = statusScroll
-		addCorner(row, 6)
-	end
-
 	if level >= 5 and className == "Nenhuma" then
 		local classTitle = Instance.new("TextLabel")
-		classTitle.Size = UDim2.new(1, 0, 0, 22)
+		classTitle.Size = UDim2.new(1, -2, 0, 20)
 		classTitle.BackgroundTransparency = 1
-		classTitle.Font = Enum.Font.GothamBold
-		classTitle.Text = "ESCOLHA SUA ESPECIALIZAÇÃO • GENIN"
-		classTitle.TextSize = 11
+		classTitle.Font = Enum.Font.GothamBlack
+		classTitle.Text = "ESCOLHA SUA ESPECIALIZAÇÃO • GENIN (NV. 5+)"
+		classTitle.TextSize = 10
 		classTitle.TextColor3 = COLORS.Gold
 		classTitle.TextXAlignment = Enum.TextXAlignment.Left
+		classTitle.LayoutOrder = 20
 		classTitle.Parent = statusScroll
 
 		local classOrder = if g1Config then g1Config.ClassOrder else { "Taijutsu", "Ninjutsu", "Armamento" }
-		for _, classId in classOrder do
+		for idx, classId in ipairs(classOrder) do
 			local classCfg = if g1Config then g1Config.Classes[classId] else nil
 			if classCfg then
 				local btn = Instance.new("TextButton")
-				btn.Size = UDim2.new(1, 0, 0, 42)
+				btn.Size = UDim2.new(1, -2, 0, 44)
 				btn.BackgroundColor3 = Color3.fromRGB(24, 48, 56)
 				btn.BorderSizePixel = 0
+				btn.AutoButtonColor = false
 				btn.Font = Enum.Font.GothamBold
 				btn.Text = classCfg.Name .. "\n" .. classCfg.Passive
 				btn.TextSize = 11
 				btn.TextColor3 = COLORS.ChakraCyan
+				btn.LayoutOrder = 20 + idx
 				btn.Parent = statusScroll
 				addCorner(btn, 7)
+				addStroke(btn, COLORS.ChakraCyan, 0.35, 1)
 				table.insert(statusConnections, btn.Activated:Connect(function()
 					sendInventoryAction("ChooseStarterClass", classId)
 				end))
@@ -942,27 +1243,31 @@ local function renderStatusPage()
 
 	if level >= 15 and #unlockedElements == 0 then
 		local affinityTitle = Instance.new("TextLabel")
-		affinityTitle.Size = UDim2.new(1, 0, 0, 22)
+		affinityTitle.Size = UDim2.new(1, -2, 0, 20)
 		affinityTitle.BackgroundTransparency = 1
-		affinityTitle.Font = Enum.Font.GothamBold
-		affinityTitle.Text = "EXAME DE AFINIDADE ELEMENTAL (1º ELEMENTO)"
-		affinityTitle.TextSize = 11
+		affinityTitle.Font = Enum.Font.GothamBlack
+		affinityTitle.Text = "EXAME DE AFINIDADE ELEMENTAL (1º ELEMENTO • NV. 15+)"
+		affinityTitle.TextSize = 10
 		affinityTitle.TextColor3 = COLORS.Gold
 		affinityTitle.TextXAlignment = Enum.TextXAlignment.Left
+		affinityTitle.LayoutOrder = 30
 		affinityTitle.Parent = statusScroll
 
 		local elementNames = if g1Config then g1Config.ElementOrder else { "Katon", "Suiton", "Raiton", "Futon", "Doton" }
-		for _, elementId in elementNames do
+		for idx, elementId in ipairs(elementNames) do
 			local btn = Instance.new("TextButton")
-			btn.Size = UDim2.new(1, 0, 0, 34)
+			btn.Size = UDim2.new(1, -2, 0, 34)
 			btn.BackgroundColor3 = Color3.fromRGB(24, 48, 56)
 			btn.BorderSizePixel = 0
+			btn.AutoButtonColor = false
 			btn.Font = Enum.Font.GothamBold
 			btn.Text = "Desbloquear " .. elementId
 			btn.TextSize = 11
 			btn.TextColor3 = COLORS.ChakraCyan
+			btn.LayoutOrder = 30 + idx
 			btn.Parent = statusScroll
 			addCorner(btn, 6)
+			addStroke(btn, COLORS.ChakraCyan, 0.4, 1)
 			table.insert(statusConnections, btn.Activated:Connect(function()
 				sendInventoryAction("UnlockElement", elementId)
 			end))
@@ -1108,7 +1413,7 @@ local function renderInventoryLists()
 		slotLbl.Size = UDim2.new(1, -26, 0, 14)
 		slotLbl.BackgroundTransparency = 1
 		slotLbl.Font = Enum.Font.GothamBold
-		slotLbl.Text = string.upper(slotDef.Label)
+		slotLbl.Text = slotDef.Label
 		slotLbl.TextSize = 9
 		slotLbl.TextColor3 = COLORS.Gold
 		slotLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -1117,22 +1422,33 @@ local function renderInventoryLists()
 
 		local badge = Instance.new("Frame")
 		badge.AnchorPoint = Vector2.new(0.5, 0)
-		badge.Position = UDim2.new(0.5, 0, 0, 22)
-		badge.Size = UDim2.fromOffset(32, 32)
-		badge.BackgroundColor3 = if equippedId then Color3.fromRGB(24, 48, 56) else COLORS.PanelBgBottom
+		badge.Position = UDim2.new(0.5, 0, 0, 21)
+		badge.Size = UDim2.fromOffset(36, 36)
+		badge.BackgroundColor3 = if equippedId then Color3.fromRGB(20, 38, 48) else COLORS.PanelBgBottom
 		badge.BorderSizePixel = 0
+		badge.ClipsDescendants = true
 		badge.Parent = box
-		addCorner(badge, 6)
-		addStroke(badge, if equippedId then COLORS.ChakraCyan else COLORS.Stroke, if equippedId then 0.35 else 0.85, 1)
+		addCorner(badge, 7)
+		addStroke(badge, if equippedId then COLORS.Gold else COLORS.Stroke, if equippedId then 0.30 else 0.85, 1.1)
 
-		local badgeTxt = Instance.new("TextLabel")
-		badgeTxt.Size = UDim2.fromScale(1, 1)
-		badgeTxt.BackgroundTransparency = 1
-		badgeTxt.Font = Enum.Font.GothamBlack
-		badgeTxt.Text = if equippedItem then string.upper(string.sub(equippedItem.Name, 1, 2)) else "—"
-		badgeTxt.TextSize = 12
-		badgeTxt.TextColor3 = if equippedId then COLORS.ChakraCyan else COLORS.TextDim
-		badgeTxt.Parent = badge
+		local iconId = if equippedItem then ITEM_ICON_IDS[equippedItem.Id] else nil
+		if iconId then
+			local ico = Instance.new("ImageLabel")
+			ico.Size = UDim2.fromScale(1, 1)
+			ico.BackgroundTransparency = 1
+			ico.Image = iconId
+			ico.ScaleType = Enum.ScaleType.Fit
+			ico.Parent = badge
+		else
+			local badgeTxt = Instance.new("TextLabel")
+			badgeTxt.Size = UDim2.fromScale(1, 1)
+			badgeTxt.BackgroundTransparency = 1
+			badgeTxt.Font = Enum.Font.GothamBlack
+			badgeTxt.Text = if equippedItem then string.upper(string.sub(equippedItem.Name, 1, 2)) else "—"
+			badgeTxt.TextSize = 12
+			badgeTxt.TextColor3 = if equippedId then COLORS.ChakraCyan else COLORS.TextDim
+			badgeTxt.Parent = badge
+		end
 
 		local itemLbl = Instance.new("TextLabel")
 		itemLbl.Position = UDim2.fromOffset(5, 58)
@@ -1220,30 +1536,63 @@ local function renderInventoryLists()
 			end
 
 			local card = Instance.new("Frame")
-			card.Size = UDim2.new(1, -6, 0, 62)
+			card.Size = UDim2.new(1, -6, 0, 68)
 			card.BackgroundColor3 = COLORS.TrackBg
-			card.BackgroundTransparency = 0.14
+			card.BackgroundTransparency = 0.10
 			card.BorderSizePixel = 0
 			card.LayoutOrder = idx
 			card.Parent = ownedScroll
 			addCorner(card, 8)
-			addStroke(card, if isEquipped then COLORS.Success else COLORS.Stroke, if isEquipped then 0.35 else 0.85, 1)
+			addStroke(card, if isEquipped then COLORS.Success else COLORS.Gold, if isEquipped then 0.30 else 0.72, 1.1)
+
+			-- Miniatura de ícone à esquerda do card do item
+			local cardIconBox = Instance.new("Frame")
+			cardIconBox.Position = UDim2.fromOffset(8, 12)
+			cardIconBox.Size = UDim2.fromOffset(44, 44)
+			cardIconBox.BackgroundColor3 = COLORS.PanelBgBottom
+			cardIconBox.BorderSizePixel = 0
+			cardIconBox.ClipsDescendants = true
+			cardIconBox.Parent = card
+			addCorner(cardIconBox, 7)
+			addStroke(cardIconBox, if isEquipped then COLORS.Success else COLORS.ChakraCyan, 0.45, 1)
+
+			local cardIconId = ITEM_ICON_IDS[item.Id]
+			if cardIconId then
+				local ci = Instance.new("ImageLabel")
+				ci.Size = UDim2.fromScale(1, 1)
+				ci.BackgroundTransparency = 1
+				ci.Image = cardIconId
+				ci.ScaleType = Enum.ScaleType.Fit
+				ci.Parent = cardIconBox
+			else
+				local ct = Instance.new("TextLabel")
+				ct.Size = UDim2.fromScale(1, 1)
+				ct.BackgroundTransparency = 1
+				ct.Font = Enum.Font.GothamBlack
+				ct.Text = string.upper(string.sub(item.Name, 1, 2))
+				ct.TextSize = 13
+				ct.TextColor3 = COLORS.Gold
+				ct.Parent = cardIconBox
+			end
+
+			local cfgItem = InventoryConfig.Equipables[item.Id]
+			local bonusText = if cfgItem then formatStatsSummary(cfgItem.StatsBonus) else ""
 
 			local nameLbl = Instance.new("TextLabel")
-			nameLbl.Position = UDim2.fromOffset(10, 7)
-			nameLbl.Size = UDim2.new(1, -108, 0, 18)
+			nameLbl.Position = UDim2.fromOffset(60, 7)
+			nameLbl.Size = UDim2.new(1, -160, 0, 18)
 			nameLbl.BackgroundTransparency = 1
 			nameLbl.Font = Enum.Font.GothamBold
-			nameLbl.Text = item.Name
-			nameLbl.TextSize = 13
+			nameLbl.Text = if bonusText ~= "" then string.format("%s  (%s)", item.Name, bonusText) else item.Name
+			nameLbl.TextSize = 12
 			nameLbl.TextColor3 = COLORS.TextPrimary
 			nameLbl.TextXAlignment = Enum.TextXAlignment.Left
 			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
 			nameLbl.Parent = card
 
 			local subLbl = Instance.new("TextLabel")
-			subLbl.Position = UDim2.fromOffset(10, 26)
-			subLbl.Size = UDim2.new(1, -108, 0, 28)
+			subLbl.Position = UDim2.fromOffset(60, 26)
+			subLbl.Size = UDim2.new(1, -160, 0, 34)
 			subLbl.BackgroundTransparency = 1
 			subLbl.Font = Enum.Font.GothamMedium
 			subLbl.Text = string.format("[%s] %s", getSlotLabel(slotKey), item.Description)
@@ -1290,48 +1639,75 @@ local function renderInventoryLists()
 		end
 	end
 
-	-- 3. Renderiza aba de Consumíveis
+	-- 3. Renderiza aba de Consumíveis (com atribuição aos 2 slots rápidos [Z] e [X] da barra inferior)
+	local consHint = Instance.new("TextLabel")
+	consHint.Size = UDim2.new(1, -6, 0, 22)
+	consHint.BackgroundTransparency = 1
+	consHint.Font = Enum.Font.GothamMedium
+	consHint.Text = "Atribua até 2 consumíveis aos atalhos [Z] e [X] no final da barra inferior. Compre mais no Ichiraku Ramen."
+	consHint.TextSize = 11
+	consHint.TextColor3 = COLORS.TextMuted
+	consHint.TextXAlignment = Enum.TextXAlignment.Left
+	consHint.LayoutOrder = 0
+	consHint.Parent = consPage
+
+	local quickSlot1 = localPlayer:GetAttribute("QuickConsumable1")
+	local quickSlot2 = localPlayer:GetAttribute("QuickConsumable2")
+
 	for idx, item in catalogConsumables do
 		local qty = consumableCounts[item.Id] or 0
+		local isInZ = (quickSlot1 == item.Id)
+		local isInX = (quickSlot2 == item.Id)
+		local cfgCons = InventoryConfig.Consumables[item.Id]
+		local effectTag = if cfgCons and cfgCons.HpRestore
+			then string.format("+%d HP", cfgCons.HpRestore)
+			elseif cfgCons and cfgCons.ChakraRestore then string.format("+%d Chakra", cfgCons.ChakraRestore)
+			elseif cfgCons and cfgCons.StaminaRestore then string.format("+%d Stamina", cfgCons.StaminaRestore)
+			else ""
+		local accentColor = if cfgCons and cfgCons.HpRestore
+			then COLORS.Success
+			elseif cfgCons and cfgCons.ChakraRestore then COLORS.ChakraCyan
+			else COLORS.Gold
 
 		local card = Instance.new("Frame")
-		card.Size = UDim2.new(1, -6, 0, 66)
+		card.Size = UDim2.new(1, -6, 0, 68)
 		card.BackgroundColor3 = COLORS.CardBg
-		card.BackgroundTransparency = 0.16
+		card.BackgroundTransparency = 0.14
 		card.BorderSizePixel = 0
 		card.LayoutOrder = idx
 		card.Parent = consPage
 		addCorner(card, 9)
-		addStroke(card, COLORS.Stroke, 0.85, 1)
+		addStroke(card, if isInZ or isInX then accentColor else COLORS.Stroke, if isInZ or isInX then 0.35 else 0.85, 1)
 
 		local qtyBadge = Instance.new("TextLabel")
 		qtyBadge.AnchorPoint = Vector2.new(0, 0.5)
 		qtyBadge.Position = UDim2.new(0, 12, 0.5, 0)
-		qtyBadge.Size = UDim2.fromOffset(48, 36)
+		qtyBadge.Size = UDim2.fromOffset(48, 38)
 		qtyBadge.BackgroundColor3 = COLORS.TrackBg
 		qtyBadge.BorderSizePixel = 0
-		qtyBadge.Font = Enum.Font.GothamBold
+		qtyBadge.Font = Enum.Font.GothamBlack
 		qtyBadge.Text = string.format("x%d", qty)
 		qtyBadge.TextSize = 14
-		qtyBadge.TextColor3 = if qty > 0 then COLORS.Gold else COLORS.TextDim
+		qtyBadge.TextColor3 = if qty > 0 then accentColor else COLORS.TextDim
 		qtyBadge.Parent = card
 		addCorner(qtyBadge, 7)
-		addStroke(qtyBadge, COLORS.Gold, if qty > 0 then 0.4 else 0.85, 1)
+		addStroke(qtyBadge, accentColor, if qty > 0 then 0.35 else 0.85, 1)
 
 		local nameLbl = Instance.new("TextLabel")
 		nameLbl.Position = UDim2.fromOffset(72, 10)
-		nameLbl.Size = UDim2.new(1, -184, 0, 20)
+		nameLbl.Size = UDim2.new(1, -306, 0, 20)
 		nameLbl.BackgroundTransparency = 1
 		nameLbl.Font = Enum.Font.GothamBold
-		nameLbl.Text = item.Name
-		nameLbl.TextSize = 14
+		nameLbl.Text = if effectTag ~= "" then string.format("%s  (%s)", item.Name, effectTag) else item.Name
+		nameLbl.TextSize = 13
 		nameLbl.TextColor3 = COLORS.TextPrimary
 		nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+		nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
 		nameLbl.Parent = card
 
 		local descLbl = Instance.new("TextLabel")
 		descLbl.Position = UDim2.fromOffset(72, 31)
-		descLbl.Size = UDim2.new(1, -184, 0, 24)
+		descLbl.Size = UDim2.new(1, -306, 0, 26)
 		descLbl.BackgroundTransparency = 1
 		descLbl.Font = Enum.Font.GothamMedium
 		descLbl.Text = item.Description
@@ -1341,10 +1717,40 @@ local function renderInventoryLists()
 		descLbl.TextWrapped = true
 		descLbl.Parent = card
 
+		local slotZBtn = Instance.new("TextButton")
+		slotZBtn.AnchorPoint = Vector2.new(1, 0.5)
+		slotZBtn.Position = UDim2.new(1, -162, 0.5, 0)
+		slotZBtn.Size = UDim2.fromOffset(62, 32)
+		slotZBtn.BackgroundColor3 = if isInZ then Color3.fromRGB(54, 42, 18) else COLORS.TrackBg
+		slotZBtn.BorderSizePixel = 0
+		slotZBtn.AutoButtonColor = false
+		slotZBtn.Font = Enum.Font.GothamBold
+		slotZBtn.Text = if isInZ then "Z ✓" else "Barra Z"
+		slotZBtn.TextSize = 11
+		slotZBtn.TextColor3 = if isInZ then COLORS.Gold else COLORS.TextMuted
+		slotZBtn.Parent = card
+		addCorner(slotZBtn, 7)
+		addStroke(slotZBtn, if isInZ then COLORS.Gold else COLORS.Stroke, if isInZ then 0.2 else 0.8, 1)
+
+		local slotXBtn = Instance.new("TextButton")
+		slotXBtn.AnchorPoint = Vector2.new(1, 0.5)
+		slotXBtn.Position = UDim2.new(1, -94, 0.5, 0)
+		slotXBtn.Size = UDim2.fromOffset(62, 32)
+		slotXBtn.BackgroundColor3 = if isInX then Color3.fromRGB(18, 46, 58) else COLORS.TrackBg
+		slotXBtn.BorderSizePixel = 0
+		slotXBtn.AutoButtonColor = false
+		slotXBtn.Font = Enum.Font.GothamBold
+		slotXBtn.Text = if isInX then "X ✓" else "Barra X"
+		slotXBtn.TextSize = 11
+		slotXBtn.TextColor3 = if isInX then COLORS.ChakraCyan else COLORS.TextMuted
+		slotXBtn.Parent = card
+		addCorner(slotXBtn, 7)
+		addStroke(slotXBtn, if isInX then COLORS.ChakraCyan else COLORS.Stroke, if isInX then 0.2 else 0.8, 1)
+
 		local useBtn = Instance.new("TextButton")
 		useBtn.AnchorPoint = Vector2.new(1, 0.5)
 		useBtn.Position = UDim2.new(1, -12, 0.5, 0)
-		useBtn.Size = UDim2.fromOffset(92, 34)
+		useBtn.Size = UDim2.fromOffset(74, 32)
 		useBtn.BackgroundColor3 = if qty > 0 then Color3.fromRGB(24, 54, 42) else COLORS.TrackBg
 		useBtn.BorderSizePixel = 0
 		useBtn.AutoButtonColor = false
@@ -1356,6 +1762,34 @@ local function renderInventoryLists()
 		useBtn.Parent = card
 		addCorner(useBtn, 7)
 		addStroke(useBtn, if qty > 0 then COLORS.Success else COLORS.Stroke, if qty > 0 then 0.35 else 0.85, 1)
+
+		table.insert(dynamicConnections, slotZBtn.Activated:Connect(function()
+			if localPlayer:GetAttribute("QuickConsumable1") == item.Id then
+				localPlayer:SetAttribute("QuickConsumable1", "")
+				showNotice(item.Name .. " removido do atalho [Z].", COLORS.TextMuted)
+			else
+				if localPlayer:GetAttribute("QuickConsumable2") == item.Id then
+					localPlayer:SetAttribute("QuickConsumable2", "")
+				end
+				localPlayer:SetAttribute("QuickConsumable1", item.Id)
+				showNotice(item.Name .. " equipado no atalho [Z].", COLORS.Gold)
+			end
+			renderInventoryLists()
+		end))
+
+		table.insert(dynamicConnections, slotXBtn.Activated:Connect(function()
+			if localPlayer:GetAttribute("QuickConsumable2") == item.Id then
+				localPlayer:SetAttribute("QuickConsumable2", "")
+				showNotice(item.Name .. " removido do atalho [X].", COLORS.TextMuted)
+			else
+				if localPlayer:GetAttribute("QuickConsumable1") == item.Id then
+					localPlayer:SetAttribute("QuickConsumable1", "")
+				end
+				localPlayer:SetAttribute("QuickConsumable2", item.Id)
+				showNotice(item.Name .. " equipado no atalho [X].", COLORS.ChakraCyan)
+			end
+			renderInventoryLists()
+		end))
 
 		table.insert(dynamicConnections, useBtn.Activated:Connect(function()
 			if qty > 0 then
@@ -1401,6 +1835,10 @@ local function applyInventorySync(payload: any)
 			if typeof(itemId) == "string" and typeof(count) == "number" then
 				consumableCounts[itemId] = math.max(0, math.floor(count))
 			end
+		end
+		local okEnc, encodedCounts = pcall(HttpService.JSONEncode, HttpService, consumableCounts)
+		if okEnc and typeof(encodedCounts) == "string" then
+			localPlayer:SetAttribute("QuickConsCountsJson", encodedCounts)
 		end
 	end
 
@@ -1464,13 +1902,14 @@ local jutsuConfig: any = nil
 local loadoutRemote: RemoteEvent? = nil
 local loadoutConnections: { RBXScriptConnection } = {}
 
-local appliedElement1 = "Katon"
-local appliedElement2 = "Suiton"
+local appliedElement1 = "Nenhum"
+local appliedElement2 = "Nenhum"
 local appliedGenetic = "None"
-local draftElement1 = "Katon"
-local draftElement2 = "Suiton"
+local draftElement1 = "Nenhum"
+local draftElement2 = "Nenhum"
 local draftGenetic = "None"
 local loadoutSlots: { [string]: string } = {}
+local syncedPoolIds: { string }? = nil
 
 local function normalizeKey(str: string): string
 	local lowered = string.lower(str)
@@ -1482,13 +1921,16 @@ end
 local function normalizeElementId(raw: any): string
 	if typeof(raw) == "string" and raw ~= "" then
 		local target = normalizeKey(raw)
+		if target == "nenhum" or target == "none" or target == "nenhuma" then
+			return "Nenhum"
+		end
 		for _, opt in ipairs(elementOptions) do
 			if normalizeKey(opt.Id) == target or normalizeKey(opt.Name) == target then
 				return opt.Id
 			end
 		end
 	end
-	return elementOptions[1].Id
+	return "Nenhum"
 end
 
 local function normalizeGeneticId(raw: any): string
@@ -1601,8 +2043,8 @@ local function loadJutsuConfigOptions(cfg: any)
 
 	draftElement1 = normalizeElementId(draftElement1)
 	draftElement2 = normalizeElementId(draftElement2)
-	if draftElement2 == draftElement1 and #elementOptions >= 2 then
-		draftElement2 = if elementOptions[1].Id ~= draftElement1 then elementOptions[1].Id else elementOptions[2].Id
+	if draftElement2 ~= "Nenhum" and draftElement2 == draftElement1 then
+		draftElement2 = "Nenhum"
 	end
 	draftGenetic = normalizeGeneticId(draftGenetic)
 	appliedElement1 = normalizeElementId(appliedElement1)
@@ -1666,8 +2108,63 @@ local function resolvePoolJutsuEntry(raw: any, fallbackId: string?): PoolJutsuEn
 	}
 end
 
+local function getUnlockedElementsList(): { string }
+	local list: { string } = {}
+	local rawJson = localPlayer:GetAttribute("UnlockedElementsJson")
+	if typeof(rawJson) == "string" and rawJson ~= "" then
+		local ok, decoded = pcall(HttpService.JSONDecode, HttpService, rawJson)
+		if ok and typeof(decoded) == "table" then
+			for _, elemId in ipairs(decoded) do
+				if typeof(elemId) == "string" and elemId ~= "" and elemId ~= "Nenhum" then
+					table.insert(list, elemId)
+				end
+			end
+		end
+	end
+	return list
+end
+
+local function findElementOption(elemId: string): ElementOption?
+	for _, opt in ipairs(elementOptions) do
+		if opt.Id == elemId then
+			return opt
+		end
+	end
+	return nil
+end
+
+local function findGeneticOption(genId: string): GeneticOption?
+	for _, opt in ipairs(geneticOptions) do
+		if opt.Id == genId then
+			return opt
+		end
+	end
+	return nil
+end
+
 local function getPoolForCurrentDraft(): { PoolJutsuEntry }
 	local list: { PoolJutsuEntry } = {}
+	-- Quando não há alterações pendentes e o servidor enviou o pool real, respeita 100% o pool do servidor
+	local hasPending = (draftElement1 ~= appliedElement1)
+		or (draftElement2 ~= appliedElement2)
+		or (draftGenetic ~= appliedGenetic)
+	if not hasPending and syncedPoolIds ~= nil then
+		local seen: { [string]: boolean } = {}
+		for _, jutsuId in ipairs(syncedPoolIds) do
+			local entry = resolvePoolJutsuEntry(jutsuId, jutsuId)
+			if entry and not seen[entry.Id] then
+				seen[entry.Id] = true
+				table.insert(list, entry)
+			end
+		end
+		return list
+	end
+
+	-- Se o jogador ainda não tem nenhum elemento nem genética desbloqueados, pool elemental é vazio
+	if draftElement1 == "Nenhum" and draftElement2 == "Nenhum" and draftGenetic == "None" then
+		return list
+	end
+
 	if typeof(jutsuConfig) ~= "table" then
 		return list
 	end
@@ -1677,17 +2174,6 @@ local function getPoolForCurrentDraft(): { PoolJutsuEntry }
 	end
 
 	local ok, rawPool = pcall(getPoolFn, draftElement1, draftElement2, draftGenetic)
-	if (not ok or typeof(rawPool) ~= "table") then
-		ok, rawPool = pcall(getPoolFn, {
-			element1 = draftElement1,
-			element2 = draftElement2,
-			genetic = draftGenetic,
-			Element1 = draftElement1,
-			Element2 = draftElement2,
-			Genetic = draftGenetic,
-		})
-	end
-
 	if ok and typeof(rawPool) == "table" then
 		local seen: { [string]: boolean } = {}
 		for k, v in rawPool do
@@ -1709,7 +2195,7 @@ local function clearLoadoutDynamicUi()
 	end
 	table.clear(loadoutConnections)
 
-	for _, container in { el1RowOptions, el2RowOptions, genRowOptions, hotbarStrip, poolScroll } do
+	for _, container in { affinityCardsRow, hotbarStrip, poolScroll } do
 		for _, child in container:GetChildren() do
 			if not child:IsA("UIListLayout") then
 				child:Destroy()
@@ -1733,10 +2219,23 @@ end
 local function renderLoadoutPage()
 	clearLoadoutDynamicUi()
 
+	local unlockedElements = getUnlockedElementsList()
+	local chuninUnlocked = localPlayer:GetAttribute("ChuninUnlocked") == true
+	local lineageStage = localPlayer:GetAttribute("LineageStage")
+	local activeGeneticAttr = localPlayer:GetAttribute("ActiveGenetic")
+	local unlockedGeneticId = if (typeof(lineageStage) == "number" and lineageStage >= 1)
+		and typeof(activeGeneticAttr) == "string"
+		and activeGeneticAttr ~= ""
+		and activeGeneticAttr ~= "None"
+		then normalizeGeneticId(activeGeneticAttr)
+		else "None"
+
+	local hasAnyUnlockedAffinity = (#unlockedElements > 0) or (unlockedGeneticId ~= "None")
 	local hasPendingChanges = (draftElement1 ~= appliedElement1)
 		or (draftElement2 ~= appliedElement2)
 		or (draftGenetic ~= appliedGenetic)
 
+	applyLoadoutBtn.Visible = hasAnyUnlockedAffinity
 	if hasPendingChanges then
 		applyLoadoutBtn.Text = "Aplicar Loadout *"
 		applyLoadoutBtn.BackgroundColor3 = Color3.fromRGB(54, 42, 18)
@@ -1745,81 +2244,250 @@ local function renderLoadoutPage()
 		applyLoadoutStroke.Transparency = 0.2
 		poolHeaderHint.Text = "Alterações pendentes — clique em Aplicar"
 		poolHeaderHint.TextColor3 = COLORS.Gold
+	elseif not hasAnyUnlockedAffinity then
+		poolHeaderHint.Text = "Academia • Desbloqueie seu 1º Elemento no Nv. 15"
+		poolHeaderHint.TextColor3 = COLORS.TextMuted
 	else
-		applyLoadoutBtn.Text = "Aplicar Loadout"
-		applyLoadoutBtn.BackgroundColor3 = Color3.fromRGB(24, 48, 56)
+		applyLoadoutBtn.Text = "Loadout Sincronizado"
+		applyLoadoutBtn.BackgroundColor3 = Color3.fromRGB(20, 38, 46)
 		applyLoadoutBtn.TextColor3 = COLORS.ChakraCyan
 		applyLoadoutStroke.Color = COLORS.ChakraCyan
-		applyLoadoutStroke.Transparency = 0.35
-		poolHeaderHint.Text = "Loadout sincronizado • Slots 4–0"
+		applyLoadoutStroke.Transparency = 0.45
+		poolHeaderHint.Text = "Clique em um Jutsu para equipar nos slots 4–0"
 		poolHeaderHint.TextColor3 = COLORS.TextMuted
 	end
 
-	local function buildElementRow(container: Frame, selectedId: string, isRow1: boolean)
-		for idx, opt in ipairs(elementOptions) do
-			local isSelected = (opt.Id == selectedId)
-			local btn = Instance.new("TextButton")
-			btn.Name = "El_" .. opt.Id
-			btn.Size = UDim2.new(1 / #elementOptions, -5, 1, 0)
-			btn.LayoutOrder = idx
-			btn.BackgroundColor3 = if isSelected then opt.Color:Lerp(COLORS.TrackBg, 0.7) else COLORS.TrackBg
-			btn.BackgroundTransparency = if isSelected then 0.08 else 0.25
-			btn.BorderSizePixel = 0
-			btn.AutoButtonColor = false
-			btn.Font = Enum.Font.GothamBold
-			btn.Text = opt.Name
-			btn.TextSize = 11
-			btn.TextColor3 = if isSelected then COLORS.TextPrimary else opt.Color
-			btn.Parent = container
-			addCorner(btn, 6)
-			addStroke(btn, opt.Color, if isSelected then 0.1 else 0.65, if isSelected then 1.5 else 1)
+	-- Helper para criar os 3 Cards de Progressão Shinobi
+	local function createAffinityCard(order: number, headerText: string, accent: Color3, locked: boolean, lockReqText: string, lockHintText: string): Frame
+		local card = Instance.new("Frame")
+		card.Name = "AffinityCard_" .. tostring(order)
+		card.Size = UDim2.new(1 / 3, -6, 1, 0)
+		card.LayoutOrder = order
+		card.BackgroundColor3 = if locked then Color3.fromRGB(16, 20, 30) else COLORS.TrackBg
+		card.BackgroundTransparency = if locked then 0.18 else 0.08
+		card.BorderSizePixel = 0
+		card.Parent = affinityCardsRow
+		addCorner(card, 8)
+		addStroke(card, if locked then COLORS.Stroke else accent, if locked then 0.84 else 0.38, 1)
 
-			table.insert(loadoutConnections, btn.Activated:Connect(function()
-				if isRow1 then
+		local topBar = Instance.new("Frame")
+		topBar.Size = UDim2.new(1, 0, 0, 3)
+		topBar.BackgroundColor3 = if locked then COLORS.TextDim else accent
+		topBar.BackgroundTransparency = if locked then 0.65 else 0.1
+		topBar.BorderSizePixel = 0
+		topBar.Parent = card
+
+		local header = Instance.new("TextLabel")
+		header.Position = UDim2.fromOffset(10, 7)
+		header.Size = UDim2.new(1, -20, 0, 14)
+		header.BackgroundTransparency = 1
+		header.Font = Enum.Font.GothamBlack
+		header.Text = headerText
+		header.TextSize = 10
+		header.TextColor3 = if locked then COLORS.TextDim else accent
+		header.TextXAlignment = Enum.TextXAlignment.Left
+		header.Parent = card
+
+		if locked then
+			local lockBadge = Instance.new("TextLabel")
+			lockBadge.Position = UDim2.fromOffset(10, 27)
+			lockBadge.Size = UDim2.new(1, -20, 0, 22)
+			lockBadge.BackgroundColor3 = Color3.fromRGB(26, 32, 46)
+			lockBadge.BorderSizePixel = 0
+			lockBadge.Font = Enum.Font.GothamBold
+			lockBadge.Text = "BLOQUEADO • " .. lockReqText
+			lockBadge.TextSize = 10
+			lockBadge.TextColor3 = COLORS.Gold
+			lockBadge.Parent = card
+			addCorner(lockBadge, 5)
+			addStroke(lockBadge, COLORS.Gold, 0.72, 1)
+
+			local hintLbl = Instance.new("TextLabel")
+			hintLbl.Position = UDim2.fromOffset(10, 54)
+			hintLbl.Size = UDim2.new(1, -20, 0, 28)
+			hintLbl.BackgroundTransparency = 1
+			hintLbl.Font = Enum.Font.GothamMedium
+			hintLbl.Text = lockHintText
+			hintLbl.TextSize = 10
+			hintLbl.TextColor3 = COLORS.TextMuted
+			hintLbl.TextXAlignment = Enum.TextXAlignment.Left
+			hintLbl.TextYAlignment = Enum.TextYAlignment.Top
+			hintLbl.TextWrapped = true
+			hintLbl.Parent = card
+		end
+
+		return card
+	end
+
+	-- CARD 1: 1º ELEMENTO (AFINIDADE — Nv. 15)
+	local el1Locked = (#unlockedElements == 0)
+	local el1Opt = findElementOption(draftElement1)
+	local el1Card = createAffinityCard(
+		1,
+		"1º ELEMENTO (AFINIDADE)",
+		if el1Opt then el1Opt.Color else COLORS.Gold,
+		el1Locked,
+		"Nv. 15",
+		"Conclua o Exame de Afinidade para despertar seu 1º Elemento."
+	)
+	if not el1Locked then
+		local activeLbl = Instance.new("TextLabel")
+		activeLbl.Position = UDim2.fromOffset(10, 24)
+		activeLbl.Size = UDim2.new(1, -20, 0, 22)
+		activeLbl.BackgroundTransparency = 1
+		activeLbl.Font = Enum.Font.GothamBlack
+		activeLbl.Text = if el1Opt then el1Opt.Name else "Nenhum"
+		activeLbl.TextSize = 15
+		activeLbl.TextColor3 = if el1Opt then el1Opt.Color else COLORS.TextPrimary
+		activeLbl.TextXAlignment = Enum.TextXAlignment.Left
+		activeLbl.Parent = el1Card
+
+		local pillsRow = Instance.new("Frame")
+		pillsRow.Position = UDim2.fromOffset(10, 52)
+		pillsRow.Size = UDim2.new(1, -20, 0, 26)
+		pillsRow.BackgroundTransparency = 1
+		pillsRow.Parent = el1Card
+		local pLayout = Instance.new("UIListLayout")
+		pLayout.FillDirection = Enum.FillDirection.Horizontal
+		pLayout.Padding = UDim.new(0, 4)
+		pLayout.Parent = pillsRow
+
+		for idx, elemId in ipairs(unlockedElements) do
+			local opt = findElementOption(elemId)
+			if opt then
+				local isSel = (draftElement1 == opt.Id)
+				local pill = Instance.new("TextButton")
+				pill.Size = UDim2.new(1 / #unlockedElements, -4, 1, 0)
+				pill.LayoutOrder = idx
+				pill.BackgroundColor3 = if isSel then opt.Color:Lerp(COLORS.TrackBg, 0.68) else COLORS.CardBg
+				pill.BorderSizePixel = 0
+				pill.AutoButtonColor = false
+				pill.Font = Enum.Font.GothamBold
+				pill.Text = opt.Id
+				pill.TextSize = 10
+				pill.TextColor3 = if isSel then COLORS.TextPrimary else opt.Color
+				pill.Parent = pillsRow
+				addCorner(pill, 5)
+				addStroke(pill, opt.Color, if isSel then 0.1 else 0.65, 1)
+
+				table.insert(loadoutConnections, pill.Activated:Connect(function()
 					if opt.Id == draftElement2 then
 						draftElement2 = draftElement1
 					end
 					draftElement1 = opt.Id
-				else
+					renderLoadoutPage()
+				end))
+			end
+		end
+	end
+
+	-- CARD 2: 2º ELEMENTO (EXAME CHŪNIN — Nv. 60)
+	local el2Locked = (not chuninUnlocked) or (#unlockedElements < 2)
+	local el2Opt = findElementOption(draftElement2)
+	local el2Card = createAffinityCard(
+		2,
+		"2º ELEMENTO (CHŪNIN)",
+		if el2Opt then el2Opt.Color else COLORS.ChakraCyan,
+		el2Locked,
+		"Nv. 60",
+		"Vença o Exame Chūnin com o Kakashi para combinar 2 elementos."
+	)
+	if not el2Locked then
+		local activeLbl = Instance.new("TextLabel")
+		activeLbl.Position = UDim2.fromOffset(10, 24)
+		activeLbl.Size = UDim2.new(1, -20, 0, 22)
+		activeLbl.BackgroundTransparency = 1
+		activeLbl.Font = Enum.Font.GothamBlack
+		activeLbl.Text = if el2Opt then el2Opt.Name else "Nenhum"
+		activeLbl.TextSize = 15
+		activeLbl.TextColor3 = if el2Opt then el2Opt.Color else COLORS.TextPrimary
+		activeLbl.TextXAlignment = Enum.TextXAlignment.Left
+		activeLbl.Parent = el2Card
+
+		local pillsRow = Instance.new("Frame")
+		pillsRow.Position = UDim2.fromOffset(10, 52)
+		pillsRow.Size = UDim2.new(1, -20, 0, 26)
+		pillsRow.BackgroundTransparency = 1
+		pillsRow.Parent = el2Card
+		local pLayout = Instance.new("UIListLayout")
+		pLayout.FillDirection = Enum.FillDirection.Horizontal
+		pLayout.Padding = UDim.new(0, 4)
+		pLayout.Parent = pillsRow
+
+		for idx, elemId in ipairs(unlockedElements) do
+			local opt = findElementOption(elemId)
+			if opt then
+				local isSel = (draftElement2 == opt.Id)
+				local pill = Instance.new("TextButton")
+				pill.Size = UDim2.new(1 / #unlockedElements, -4, 1, 0)
+				pill.LayoutOrder = idx
+				pill.BackgroundColor3 = if isSel then opt.Color:Lerp(COLORS.TrackBg, 0.68) else COLORS.CardBg
+				pill.BorderSizePixel = 0
+				pill.AutoButtonColor = false
+				pill.Font = Enum.Font.GothamBold
+				pill.Text = opt.Id
+				pill.TextSize = 10
+				pill.TextColor3 = if isSel then COLORS.TextPrimary else opt.Color
+				pill.Parent = pillsRow
+				addCorner(pill, 5)
+				addStroke(pill, opt.Color, if isSel then 0.1 else 0.65, 1)
+
+				table.insert(loadoutConnections, pill.Activated:Connect(function()
 					if opt.Id == draftElement1 then
 						draftElement1 = draftElement2
 					end
 					draftElement2 = opt.Id
-				end
-				renderLoadoutPage()
-			end))
+					renderLoadoutPage()
+				end))
+			end
 		end
 	end
 
-	buildElementRow(el1RowOptions, draftElement1, true)
-	buildElementRow(el2RowOptions, draftElement2, false)
+	-- CARD 3: LINHAGEM / GENÉTICA (DESPERTAR — Nv. 90)
+	local genLocked = (unlockedGeneticId == "None")
+	local genOpt = findGeneticOption(draftGenetic)
+	local genCard = createAffinityCard(
+		3,
+		"LINHAGEM & GENÉTICA",
+		if genOpt and draftGenetic ~= "None" then genOpt.Color else COLORS.Danger,
+		genLocked,
+		"Nv. 90",
+		"Desperte sua linhagem (Sharingan, Byakugan ou Uzumaki) no Nv. 90."
+	)
+	if not genLocked then
+		local activeLbl = Instance.new("TextLabel")
+		activeLbl.Position = UDim2.fromOffset(10, 24)
+		activeLbl.Size = UDim2.new(1, -20, 0, 22)
+		activeLbl.BackgroundTransparency = 1
+		activeLbl.Font = Enum.Font.GothamBlack
+		activeLbl.Text = if genOpt then genOpt.Name else "Nenhuma"
+		activeLbl.TextSize = 14
+		activeLbl.TextColor3 = if genOpt then genOpt.Color else COLORS.TextPrimary
+		activeLbl.TextXAlignment = Enum.TextXAlignment.Left
+		activeLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		activeLbl.Parent = genCard
 
-	for idx, opt in ipairs(geneticOptions) do
-		local isSelected = (opt.Id == draftGenetic)
-		local btn = Instance.new("TextButton")
-		btn.Name = "Gen_" .. opt.Id
-		btn.Size = UDim2.new(1 / #geneticOptions, -5, 1, 0)
-		btn.LayoutOrder = idx
-		btn.BackgroundColor3 = if isSelected then opt.Color:Lerp(COLORS.TrackBg, 0.72) else COLORS.TrackBg
-		btn.BackgroundTransparency = if isSelected then 0.08 else 0.25
-		btn.BorderSizePixel = 0
-		btn.AutoButtonColor = false
-		btn.Font = Enum.Font.GothamBold
-		btn.Text = opt.Name
-		btn.TextSize = 10
-		btn.TextTruncate = Enum.TextTruncate.AtEnd
-		btn.TextColor3 = if isSelected then COLORS.TextPrimary else opt.Color
-		btn.Parent = genRowOptions
-		addCorner(btn, 6)
-		addStroke(btn, opt.Color, if isSelected then 0.1 else 0.68, if isSelected then 1.5 else 1)
+		local toggleBtn = Instance.new("TextButton")
+		toggleBtn.Position = UDim2.fromOffset(10, 52)
+		toggleBtn.Size = UDim2.new(1, -20, 0, 26)
+		toggleBtn.BackgroundColor3 = if draftGenetic == unlockedGeneticId then Color3.fromRGB(58, 24, 30) else COLORS.CardBg
+		toggleBtn.BorderSizePixel = 0
+		toggleBtn.AutoButtonColor = false
+		toggleBtn.Font = Enum.Font.GothamBold
+		toggleBtn.Text = if draftGenetic == unlockedGeneticId then "Linhagem Ativa (Clique p/ Desativar)" else "Ativar " .. unlockedGeneticId
+		toggleBtn.TextSize = 10
+		toggleBtn.TextColor3 = if draftGenetic == unlockedGeneticId then COLORS.TextPrimary else COLORS.Gold
+		toggleBtn.Parent = genCard
+		addCorner(toggleBtn, 5)
+		addStroke(toggleBtn, if draftGenetic == unlockedGeneticId then COLORS.Danger else COLORS.Gold, 0.35, 1)
 
-		table.insert(loadoutConnections, btn.Activated:Connect(function()
-			draftGenetic = opt.Id
+		table.insert(loadoutConnections, toggleBtn.Activated:Connect(function()
+			draftGenetic = if draftGenetic == unlockedGeneticId then "None" else unlockedGeneticId
 			renderLoadoutPage()
 		end))
 	end
 
-	-- Mini barra visual da hotbar 4-0
+	-- Mini barra visual da hotbar 4-0 (mais espaçada e legível)
 	local slotForJutsu: { [string]: string } = {}
 	for idx, keyText in ipairs(JUTSU_KEYS) do
 		local jId = loadoutSlots[keyText] or ""
@@ -1830,20 +2498,39 @@ local function renderLoadoutPage()
 
 		local chip = Instance.new("TextButton")
 		chip.Name = "StripSlot_" .. keyText
-		chip.Size = UDim2.new(1 / #JUTSU_KEYS, -4, 1, 0)
+		chip.Size = UDim2.new(1 / #JUTSU_KEYS, -5, 1, 0)
 		chip.LayoutOrder = idx
-		chip.BackgroundColor3 = if entry then entry.Color:Lerp(COLORS.TrackBg, 0.78) else COLORS.TrackBg
-		chip.BackgroundTransparency = if entry then 0.14 else 0.35
+		chip.BackgroundColor3 = if entry then entry.Color:Lerp(COLORS.TrackBg, 0.76) else Color3.fromRGB(16, 20, 30)
+		chip.BackgroundTransparency = if entry then 0.1 else 0.25
 		chip.BorderSizePixel = 0
 		chip.AutoButtonColor = false
-		chip.Font = Enum.Font.GothamBold
-		chip.Text = if entry then string.format("[%s] %s", keyText, entry.ShortName) else string.format("[%s] —", keyText)
-		chip.TextSize = 9
-		chip.TextTruncate = Enum.TextTruncate.AtEnd
-		chip.TextColor3 = if entry then COLORS.TextPrimary else COLORS.TextDim
+		chip.Text = ""
 		chip.Parent = hotbarStrip
-		addCorner(chip, 5)
-		addStroke(chip, if entry then entry.Color else COLORS.Stroke, if entry then 0.35 else 0.85, 1)
+		addCorner(chip, 6)
+		addStroke(chip, if entry then entry.Color else COLORS.Stroke, if entry then 0.3 else 0.86, 1)
+
+		local keyBadge = Instance.new("TextLabel")
+		keyBadge.Position = UDim2.fromOffset(5, 2)
+		keyBadge.Size = UDim2.fromOffset(18, 12)
+		keyBadge.BackgroundTransparency = 1
+		keyBadge.Font = Enum.Font.GothamBlack
+		keyBadge.Text = keyText
+		keyBadge.TextSize = 10
+		keyBadge.TextColor3 = if entry then COLORS.Gold else COLORS.TextDim
+		keyBadge.TextXAlignment = Enum.TextXAlignment.Left
+		keyBadge.Parent = chip
+
+		local slotText = Instance.new("TextLabel")
+		slotText.Position = UDim2.fromOffset(5, 14)
+		slotText.Size = UDim2.new(1, -10, 0, 16)
+		slotText.BackgroundTransparency = 1
+		slotText.Font = Enum.Font.GothamBold
+		slotText.Text = if entry then entry.ShortName else "Vazio"
+		slotText.TextSize = 10
+		slotText.TextTruncate = Enum.TextTruncate.AtEnd
+		slotText.TextColor3 = if entry then COLORS.TextPrimary else COLORS.TextDim
+		slotText.TextXAlignment = Enum.TextXAlignment.Left
+		slotText.Parent = chip
 
 		if jId ~= "" then
 			table.insert(loadoutConnections, chip.Activated:Connect(function()
@@ -1852,20 +2539,43 @@ local function renderLoadoutPage()
 		end
 	end
 
-	-- Lista de Jutsus no Pool
+	-- Lista de Jutsus no Grimório
 	local pool = getPoolForCurrentDraft()
 	if #pool == 0 then
-		local empty = Instance.new("TextLabel")
-		empty.Size = UDim2.new(1, -8, 0, 56)
-		empty.BackgroundTransparency = 1
-		empty.Font = Enum.Font.GothamMedium
-		empty.Text = if typeof(jutsuConfig) == "table"
-			then "Nenhum Jutsu encontrado para esta combinação de Elementos e Genética."
-			else "Aguardando catálogo de Jutsus (Shared/JutsuConfig)..."
-		empty.TextSize = 12
-		empty.TextColor3 = COLORS.TextDim
-		empty.TextWrapped = true
-		empty.Parent = poolScroll
+		local emptyCard = Instance.new("Frame")
+		emptyCard.Size = UDim2.new(1, -6, 0, 142)
+		emptyCard.BackgroundColor3 = Color3.fromRGB(16, 20, 30)
+		emptyCard.BackgroundTransparency = 0.14
+		emptyCard.BorderSizePixel = 0
+		emptyCard.Parent = poolScroll
+		addCorner(emptyCard, 9)
+		addStroke(emptyCard, COLORS.Gold, 0.72, 1)
+
+		local emptyTitle = Instance.new("TextLabel")
+		emptyTitle.Position = UDim2.fromOffset(16, 14)
+		emptyTitle.Size = UDim2.new(1, -32, 0, 20)
+		emptyTitle.BackgroundTransparency = 1
+		emptyTitle.Font = Enum.Font.GothamBlack
+		emptyTitle.Text = "NENHUM JUTSU DESBLOQUEADO AINDA"
+		emptyTitle.TextSize = 13
+		emptyTitle.TextColor3 = COLORS.Gold
+		emptyTitle.TextXAlignment = Enum.TextXAlignment.Left
+		emptyTitle.Parent = emptyCard
+
+		local emptyDesc = Instance.new("TextLabel")
+		emptyDesc.Position = UDim2.fromOffset(16, 38)
+		emptyDesc.Size = UDim2.new(1, -32, 0, 92)
+		emptyDesc.BackgroundTransparency = 1
+		emptyDesc.Font = Enum.Font.GothamMedium
+		emptyDesc.Text = "• Nv. 1–14 (Academia): Lute usando Taijutsu [1/2], Shuriken [3], Shunshin [Q] e Clone das Sombras.\n"
+			.. "• Nv. 15 (Exame de Afinidade): Desperte seu 1º Elemento (Katon, Suiton, Raiton, Futon ou Doton) para aprender seus primeiros Jutsus.\n"
+			.. "• Nv. 60 / Nv. 90: Conclua o Exame Chūnin (2º Elemento) e o Despertar de Linhagem para expandir seu Grimório."
+		emptyDesc.TextSize = 11
+		emptyDesc.TextColor3 = COLORS.TextMuted
+		emptyDesc.TextXAlignment = Enum.TextXAlignment.Left
+		emptyDesc.TextYAlignment = Enum.TextYAlignment.Top
+		emptyDesc.TextWrapped = true
+		emptyDesc.Parent = emptyCard
 		return
 	end
 
@@ -2025,14 +2735,25 @@ applyLoadoutSync = function(payload: any)
 	end
 	if rawEl2 ~= nil then
 		appliedElement2 = normalizeElementId(rawEl2)
-		if appliedElement2 == appliedElement1 and #elementOptions >= 2 then
-			appliedElement2 = if elementOptions[1].Id ~= appliedElement1 then elementOptions[1].Id else elementOptions[2].Id
+		if appliedElement2 ~= "Nenhum" and appliedElement2 == appliedElement1 then
+			appliedElement2 = "Nenhum"
 		end
 		draftElement2 = appliedElement2
 	end
 	if rawGen ~= nil then
 		appliedGenetic = normalizeGeneticId(rawGen)
 		draftGenetic = appliedGenetic
+	end
+
+	local rawPool = payload.pool or payload.Pool
+	if typeof(rawPool) == "table" then
+		local parsedPool: { string } = {}
+		for _, jId in ipairs(rawPool) do
+			if typeof(jId) == "string" and jId ~= "" then
+				table.insert(parsedPool, jId)
+			end
+		end
+		syncedPoolIds = parsedPool
 	end
 
 	local rawSlots = payload.slots or payload.Slots

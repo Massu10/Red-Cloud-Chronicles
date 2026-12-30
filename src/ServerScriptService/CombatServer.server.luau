@@ -15,6 +15,8 @@ local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
 local RemotesRegistry = require(SharedFolder:WaitForChild("RemotesRegistry"))
 local CoreFolder = ServerScriptService:WaitForChild("Core")
 local PlayerDataService = require(CoreFolder:WaitForChild("PlayerDataService"))
+local QuestBridge = require(CoreFolder:WaitForChild("QuestBridge"))
+local CombatBridge = require(CoreFolder:WaitForChild("CombatBridge"))
 local G1Config = require(SharedFolder:WaitForChild("G1Config"))
 local G2Config = require(SharedFolder:WaitForChild("G2Config"))
 
@@ -567,10 +569,10 @@ local function createDummyHealthBillboard(
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "DummyStatusGui"
 	gui.Adornee = head
-	gui.Size = UDim2.fromOffset(196, 66)
-	gui.StudsOffset = Vector3.new(0, 2.55, 0)
+	gui.Size = UDim2.fromOffset(154, 54)
+	gui.StudsOffset = Vector3.new(0, 2.3, 0)
 	gui.AlwaysOnTop = false
-	gui.MaxDistance = 85
+	gui.MaxDistance = 28
 	gui.Parent = head
 
 	local container = Instance.new("Frame")
@@ -2016,7 +2018,7 @@ RunService.Heartbeat:Connect(function(dt: number)
 					local isBullseye = distFromCenter <= 0.9
 					local scoreText = isBullseye and "NA MOSCA! +100" or "ALVO! +50"
 					combatVFXRemote:FireAllClients("ShurikenTargetHit", hit.Position, isBullseye, scoreText)
-					PlayerDataService.AddMissionProgress(proj.owner, "G2_ShurikenTargets", 1)
+					QuestBridge.ReportObjective(proj.owner, "ShurikenTarget", 1)
 
 					local origColorAttr = targetPart:GetAttribute("_OrigTargetColor")
 					local origColor: Color3 = if typeof(origColorAttr) == "Color3" then origColorAttr else targetPart.Color
@@ -2092,6 +2094,27 @@ combatActionRemote.OnServerEvent:Connect(function(player: Player, action: any, a
 	elseif action == "ThrowShuriken" then
 		handleThrowShuriken(player, state, arg1)
 	end
+end)
+
+CombatBridge.Register(function(params: CombatBridge.NpcHitParams): boolean
+	local targetPlayer = Players:GetPlayerFromCharacter(params.targetModel)
+	return applyIncomingHit({
+		targetModel = params.targetModel,
+		targetHum = params.targetHum,
+		targetRoot = params.targetRoot,
+		targetPlayer = targetPlayer,
+		attackerPlayer = nil,
+		attackerRoot = params.attackerRoot,
+		damage = params.damage,
+		knockback = params.knockback,
+		upwardKnockback = params.upwardKnockback,
+		isFinisher = params.isFinisher,
+		blockStaminaCost = params.blockStaminaCost,
+		breaksGuard = params.breaksGuard,
+		hitPosition = params.hitPosition,
+		pushDir = params.pushDir,
+		sourceType = params.sourceType,
+	})
 end)
 
 Players.PlayerAdded:Connect(onPlayerAdded)

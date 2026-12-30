@@ -14,6 +14,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
+local AssetRegistry = require(SharedFolder:WaitForChild("AssetRegistry"))
 local EndgameConfig = require(SharedFolder:WaitForChild("EndgameConfig"))
 local InventoryConfig = require(SharedFolder:WaitForChild("InventoryConfig"))
 local G1Config = require(SharedFolder:WaitForChild("G1Config"))
@@ -140,14 +141,27 @@ end
 -- 2. PAINEL PRINCIPAL [K] — PROGRESSÃO, ECONOMIA & SOCIAL
 --------------------------------------------------------------------------------
 
+local backdrop = Instance.new("TextButton")
+backdrop.Name = "Backdrop"
+backdrop.Size = UDim2.fromScale(1, 1)
+backdrop.BackgroundColor3 = Color3.fromRGB(6, 8, 13)
+backdrop.BackgroundTransparency = 0.42
+backdrop.BorderSizePixel = 0
+backdrop.AutoButtonColor = false
+backdrop.Text = ""
+backdrop.Visible = false
+backdrop.ZIndex = 24
+backdrop.Parent = screenGui
+
 local panel = Instance.new("Frame")
 panel.Name = "EndgamePanel"
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
 panel.Position = UDim2.fromScale(0.5, 0.5)
 panel.Size = UDim2.fromOffset(720, 480)
 panel.BackgroundColor3 = COLORS.PanelBg
-panel.BackgroundTransparency = 0.05
+panel.BackgroundTransparency = 0.04
 panel.BorderSizePixel = 0
+panel.ClipsDescendants = true
 panel.Visible = false
 panel.ZIndex = 25
 panel.Parent = screenGui
@@ -157,17 +171,73 @@ local panelScale = Instance.new("UIScale")
 panelScale.Scale = 1
 panelScale.Parent = panel
 
+local topRibbon = Instance.new("Frame")
+topRibbon.Size = UDim2.new(1, 0, 0, 3)
+topRibbon.BackgroundColor3 = COLORS.Gold
+topRibbon.BorderSizePixel = 0
+topRibbon.ZIndex = 26
+topRibbon.Parent = panel
+local ribbonGrad = Instance.new("UIGradient")
+ribbonGrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, Color3.fromRGB(224, 42, 54)),
+	ColorSequenceKeypoint.new(0.5, COLORS.Gold),
+	ColorSequenceKeypoint.new(1, COLORS.Cyan),
+})
+ribbonGrad.Parent = topRibbon
+
+local headerIcon = Instance.new("ImageLabel")
+headerIcon.Position = UDim2.fromOffset(16, 11)
+headerIcon.Size = UDim2.fromOffset(26, 26)
+headerIcon.BackgroundTransparency = 1
+headerIcon.ScaleType = Enum.ScaleType.Fit
+headerIcon.Image = AssetRegistry.GetIcon("HudEndgame") or ""
+headerIcon.ZIndex = 26
+headerIcon.Parent = panel
+
 local headerTitle = Instance.new("TextLabel")
-headerTitle.Position = UDim2.fromOffset(18, 12)
-headerTitle.Size = UDim2.new(1, -150, 0, 24)
+headerTitle.Position = UDim2.fromOffset(48, 12)
+headerTitle.Size = UDim2.new(1, -280, 0, 24)
 headerTitle.BackgroundTransparency = 1
-headerTitle.Font = Enum.Font.GothamBold
-headerTitle.Text = "SHINOBI • PROGRESSÃO, FORJA, BIJŪS & SOCIAL [K]"
+headerTitle.Font = Enum.Font.GothamBlack
+headerTitle.Text = "SHINOBI • SOCIAL, FORJA & ENDGAME [K]"
 headerTitle.TextSize = 14
 headerTitle.TextColor3 = COLORS.Gold
 headerTitle.TextXAlignment = Enum.TextXAlignment.Left
 headerTitle.ZIndex = 26
 headerTitle.Parent = panel
+
+local ryoPill = Instance.new("Frame")
+ryoPill.AnchorPoint = Vector2.new(1, 0)
+ryoPill.Position = UDim2.new(1, -118, 0, 10)
+ryoPill.Size = UDim2.fromOffset(106, 28)
+ryoPill.BackgroundColor3 = COLORS.TrackBg
+ryoPill.BorderSizePixel = 0
+ryoPill.ZIndex = 26
+ryoPill.Parent = panel
+addCorner(ryoPill, 6)
+addStroke(ryoPill, COLORS.Gold, 0.45, 1)
+
+local ryoIco = Instance.new("ImageLabel")
+ryoIco.AnchorPoint = Vector2.new(0, 0.5)
+ryoIco.Position = UDim2.new(0, 6, 0.5, 0)
+ryoIco.Size = UDim2.fromOffset(16, 16)
+ryoIco.BackgroundTransparency = 1
+ryoIco.ScaleType = Enum.ScaleType.Fit
+ryoIco.Image = AssetRegistry.GetIcon("CurrencyRyo") or ""
+ryoIco.ZIndex = 27
+ryoIco.Parent = ryoPill
+
+local ryoPillLbl = Instance.new("TextLabel")
+ryoPillLbl.Position = UDim2.fromOffset(26, 0)
+ryoPillLbl.Size = UDim2.new(1, -32, 1, 0)
+ryoPillLbl.BackgroundTransparency = 1
+ryoPillLbl.Font = Enum.Font.GothamBlack
+ryoPillLbl.Text = "¥ 0"
+ryoPillLbl.TextSize = 11
+ryoPillLbl.TextColor3 = COLORS.Gold
+ryoPillLbl.TextXAlignment = Enum.TextXAlignment.Right
+ryoPillLbl.ZIndex = 27
+ryoPillLbl.Parent = ryoPill
 
 local closeBtn = Instance.new("TextButton")
 closeBtn.AnchorPoint = Vector2.new(1, 0)
@@ -195,13 +265,12 @@ tabLayout.Padding = UDim.new(0, 6)
 tabLayout.Parent = tabBar
 
 local TABS = {
-	{ Id = "Exams", Label = "EXAMES & CLÃ" },
-	{ Id = "TrunfoBijuu", Label = "TRUNFO & BIJŪS" },
+	{ Id = "Social", Label = "PARTY, TROCA & DUELO" },
 	{ Id = "Economy", Label = "FORJA & ECONOMIA" },
-	{ Id = "Social", Label = "PARTY & DUELO" },
+	{ Id = "TrunfoBijuu", Label = "TRUNFO, TÍTULOS & BIJŪS" },
 }
 
-local activeTab = "Exams"
+local activeTab = "Social"
 local tabButtons: { [string]: TextButton } = {}
 
 local contentScroll = Instance.new("ScrollingFrame")
@@ -249,6 +318,7 @@ local partyState: { partyId: string, leaderName: string, members: { string }, is
 }
 local pendingPartyInviter: string? = nil
 local pendingDuelChallenger: string? = nil
+local pendingTradeOffer: { senderName: string, summary: string }? = nil
 
 local noticeToken = 0
 local function setNotice(msg: string, isErr: boolean?)
@@ -278,17 +348,27 @@ end
 
 local function addActionRow(title: string, desc: string, btnText: string, btnColor: Color3, onClick: () -> ())
 	local card = Instance.new("Frame")
-	card.Size = UDim2.new(1, 0, 0, 58)
+	card.Size = UDim2.new(1, 0, 0, 60)
 	card.BackgroundColor3 = COLORS.TrackBg
+	card.BackgroundTransparency = 0.1
 	card.BorderSizePixel = 0
 	card.ZIndex = 27
 	card.Parent = contentScroll
 	addCorner(card, 7)
 	addStroke(card, btnColor, 0.65, 1)
 
+	local accentBar = Instance.new("Frame")
+	accentBar.Position = UDim2.fromOffset(6, 8)
+	accentBar.Size = UDim2.new(0, 4, 1, -16)
+	accentBar.BackgroundColor3 = btnColor
+	accentBar.BorderSizePixel = 0
+	accentBar.ZIndex = 28
+	accentBar.Parent = card
+	addCorner(accentBar, 2)
+
 	local tLbl = Instance.new("TextLabel")
-	tLbl.Position = UDim2.fromOffset(10, 6)
-	tLbl.Size = UDim2.new(1, -150, 0, 18)
+	tLbl.Position = UDim2.fromOffset(18, 6)
+	tLbl.Size = UDim2.new(1, -158, 0, 18)
 	tLbl.BackgroundTransparency = 1
 	tLbl.Font = Enum.Font.GothamBold
 	tLbl.Text = title
@@ -592,13 +672,42 @@ local function renderContent()
 			end)
 		end
 
-		addSectionTitle("JOGADORES NO SERVIDOR (CONVIDAR / DUELAR 1v1)", COLORS.Cyan)
+		if pendingTradeOffer then
+			local offerRef = pendingTradeOffer
+			addActionRow(
+				"Proposta de Troca de " .. offerRef.senderName,
+				"Oferta recebida: " .. offerRef.summary .. " (validação autoritativa no servidor).",
+				"Aceitar Troca",
+				COLORS.Gold,
+				function()
+					pendingTradeOffer = nil
+					if socialRemote then socialRemote:FireServer("AcceptTrade") end
+					renderContent()
+				end
+			)
+			addActionRow(
+				"Recusar Troca de " .. offerRef.senderName,
+				"Cancela a proposta pendente sem transferir Ryō ou itens.",
+				"Recusar",
+				COLORS.Danger,
+				function()
+					pendingTradeOffer = nil
+					if socialRemote then socialRemote:FireServer("DeclineTrade") end
+					renderContent()
+				end
+			)
+		end
+
+		addSectionTitle("JOGADORES NO SERVIDOR (PARTY / TROCA DE RYŌ / DUELO 1v1)", COLORS.Cyan)
 		local foundOther = false
 		for _, other in Players:GetPlayers() do
 			if other ~= localPlayer then
 				foundOther = true
-				addActionRow(other.DisplayName, "Convidar para Grupo Shinobi.", "Convidar Party", COLORS.Success, function()
+				addActionRow(other.DisplayName, "Convidar para Grupo Shinobi (XP compartilhado + drop individual).", "Convidar Party", COLORS.Success, function()
 					if socialRemote then socialRemote:FireServer("InviteParty", other.UserId) end
+				end)
+				addActionRow("Troca / Enviar Ryō → " .. other.DisplayName, "Oferecer ¥ 50 Ryō (o destinatário confirma antes de transferir).", "Oferecer ¥ 50", COLORS.Gold, function()
+					if socialRemote then socialRemote:FireServer("OfferTrade", other.UserId, 50) end
 				end)
 				addActionRow("Duelo 1v1: " .. other.DisplayName, "PvP aceito (funciona mesmo na Aldeia sem perder itens).", "Desafiar 1v1", COLORS.Danger, function()
 					if socialRemote then socialRemote:FireServer("ChallengeDuel", other.UserId) end
@@ -614,7 +723,7 @@ end
 for idx, def in TABS do
 	local btn = Instance.new("TextButton")
 	btn.LayoutOrder = idx
-	btn.Size = UDim2.new(0.25, -5, 1, 0)
+	btn.Size = UDim2.new(1 / #TABS, -5, 1, 0)
 	btn.BackgroundColor3 = COLORS.CardBg
 	btn.BorderSizePixel = 0
 	btn.Font = Enum.Font.GothamBold
@@ -641,7 +750,9 @@ local function setOpen(open: boolean)
 			return
 		end
 		isOpen = true
+		backdrop.Visible = true
 		panel.Visible = true
+		ryoPillLbl.Text = "¥ " .. tostring(tonumber(localPlayer:GetAttribute("Ryo")) or 0)
 		localPlayer:SetAttribute("ActiveMenu", "EndgamePanel")
 		localPlayer:SetAttribute("IsMenuOpen", true)
 		if socialRemote then
@@ -650,6 +761,7 @@ local function setOpen(open: boolean)
 		renderContent()
 	else
 		isOpen = false
+		backdrop.Visible = false
 		panel.Visible = false
 		if localPlayer:GetAttribute("ActiveMenu") == "EndgamePanel" then
 			localPlayer:SetAttribute("ActiveMenu", "")
@@ -659,6 +771,9 @@ local function setOpen(open: boolean)
 end
 
 closeBtn.Activated:Connect(function()
+	setOpen(false)
+end)
+backdrop.Activated:Connect(function()
 	setOpen(false)
 end)
 
@@ -684,12 +799,16 @@ end)
 localPlayer:GetAttributeChangedSignal("ActiveMenu"):Connect(function()
 	if isOpen and localPlayer:GetAttribute("ActiveMenu") ~= "EndgamePanel" then
 		isOpen = false
+		backdrop.Visible = false
 		panel.Visible = false
 	end
 end)
 
 for _, attr in { "Level", "Ryo", "Clan", "ChuninUnlocked", "JoninUnlocked", "AnbuUnlocked", "Tier4Unlocked", "LineageStage", "EquippedTrunfo", "EquippedBijuu", "BossItemsJson", "EquipUpgradesJson", "PityCountersJson", "TitlesJson", "UnlockedBijuusJson" } do
 	localPlayer:GetAttributeChangedSignal(attr):Connect(function()
+		if attr == "Ryo" then
+			ryoPillLbl.Text = "¥ " .. tostring(tonumber(localPlayer:GetAttribute("Ryo")) or 0)
+		end
 		if isOpen then
 			renderContent()
 		end
@@ -737,6 +856,13 @@ task.spawn(function()
 			elseif action == "DuelChallenge" and typeof(payload) == "table" then
 				pendingDuelChallenger = tostring(payload.challengerName or "Jogador")
 				showGlobalBanner("DESAFIO DE DUELO 1v1!", pendingDuelChallenger .. " desafiou você! Abra [K] → Social para aceitar.", COLORS.Danger)
+				if isOpen then renderContent() end
+			elseif action == "TradeOffer" and typeof(payload) == "table" then
+				pendingTradeOffer = {
+					senderName = tostring(payload.senderName or "Jogador"),
+					summary = tostring(payload.summary or "Ryō"),
+				}
+				showGlobalBanner("PROPOSTA DE TROCA!", pendingTradeOffer.senderName .. " ofereceu " .. pendingTradeOffer.summary .. " — abra [K] para aceitar.", COLORS.Gold)
 				if isOpen then renderContent() end
 			elseif action == "Notice" and typeof(payload) == "table" and typeof(payload.Message) == "string" then
 				setNotice(payload.Message, payload.IsError == true)

@@ -8,6 +8,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui") :: PlayerGui
@@ -302,6 +303,18 @@ statusPanel.AnchorPoint = Vector2.new(0, 1)
 statusPanel.Position = UDim2.new(0, STATUS_MARGIN_LEFT, 1, -16)
 statusPanel.Size = UDim2.fromOffset(STATUS_PANEL_WIDTH, STATUS_PANEL_HEIGHT)
 local statusScale = createPanelScale(statusPanel)
+addStroke(statusPanel, COLORS.Gold, 0.42, 1.4)
+
+-- Faixa rubra-dourada no topo do card de status (estética Red Cloud Chronicles)
+local statusTopAccent = Instance.new("Frame")
+statusTopAccent.Name = "TopAccent"
+statusTopAccent.Position = UDim2.fromOffset(10, 0)
+statusTopAccent.Size = UDim2.new(1, -20, 0, 2)
+statusTopAccent.BackgroundColor3 = Color3.new(1, 1, 1)
+statusTopAccent.BorderSizePixel = 0
+statusTopAccent.ZIndex = 4
+statusTopAccent.Parent = statusPanel
+addPanelGradient(statusTopAccent, Color3.fromRGB(218, 48, 56), COLORS.Gold, 0)
 
 local statusPadding = Instance.new("UIPadding")
 statusPadding.PaddingTop = UDim.new(0, 10)
@@ -938,6 +951,176 @@ for offset, keyText in ipairs(JUTSU_KEYS) do
 		lastCooldownTenths = -1,
 	}
 end
+
+-- ----------------------------------------------------------------------------
+-- BLOCO 4 (DIREITA FINAL) — 2 SLOTS RÁPIDOS DE CONSUMÍVEIS (Z / X)
+-- ----------------------------------------------------------------------------
+local consumableBar = createStyledPanel("ConsumableBar", hotbarContainer)
+configureBlockPanel(consumableBar, 4, 8, 6)
+
+type ConsumableQuickSlotRefs = {
+	attrName: string,
+	keyText: string,
+	keyCode: Enum.KeyCode,
+	button: TextButton,
+	stroke: UIStroke,
+	titleLabel: TextLabel,
+	qtyLabel: TextLabel,
+	accentBar: Frame,
+}
+
+local CONSUMABLE_DISPLAY: { [string]: { short: string, color: Color3 } } = {
+	RamenIchiraku = { short = "RAMEN", color = COLORS.HpGreen },
+	PilulaChakra = { short = "CHAKRA", color = COLORS.ChakraCyan },
+	PilulaStamina = { short = "STAMINA", color = COLORS.StaminaAmber },
+}
+
+local consumableQuickSlots: { ConsumableQuickSlotRefs } = {}
+local consumableQuickCounts: { [string]: number } = {}
+local lastConsumableUseAt = 0
+
+local QUICK_CONS_DEFS = {
+	{ attrName = "QuickConsumable1", keyText = "Z", keyCode = Enum.KeyCode.Z, order = 1 },
+	{ attrName = "QuickConsumable2", keyText = "X", keyCode = Enum.KeyCode.X, order = 2 },
+}
+
+local function triggerQuickConsumable(slot: ConsumableQuickSlotRefs)
+	local now = os.clock()
+	if now - lastConsumableUseAt < 0.35 then
+		return
+	end
+	local rawId = localPlayer:GetAttribute(slot.attrName)
+	if typeof(rawId) ~= "string" or rawId == "" then
+		return
+	end
+	local qty = consumableQuickCounts[rawId] or 0
+	if qty <= 0 then
+		return
+	end
+	lastConsumableUseAt = now
+	local remotesFolder = ReplicatedStorage:FindFirstChild("Remotes")
+	local invRemote = if remotesFolder then remotesFolder:FindFirstChild("InventoryAction") else nil
+	if invRemote and invRemote:IsA("RemoteEvent") then
+		invRemote:FireServer("UseConsumable", rawId)
+	end
+end
+
+local function refreshConsumableQuickSlots()
+	local rawJson = localPlayer:GetAttribute("QuickConsCountsJson")
+	table.clear(consumableQuickCounts)
+	if typeof(rawJson) == "string" and rawJson ~= "" then
+		local ok, decoded = pcall(HttpService.JSONDecode, HttpService, rawJson)
+		if ok and typeof(decoded) == "table" then
+			for itemId, count in decoded do
+				if typeof(itemId) == "string" and typeof(count) == "number" then
+					consumableQuickCounts[itemId] = math.max(0, math.floor(count))
+				end
+			end
+		end
+	end
+
+	for _, slot in ipairs(consumableQuickSlots) do
+		local rawId = localPlayer:GetAttribute(slot.attrName)
+		local itemId = if typeof(rawId) == "string" then rawId else ""
+		local info = CONSUMABLE_DISPLAY[itemId]
+		if info then
+			local qty = consumableQuickCounts[itemId] or 0
+			slot.titleLabel.Text = info.short
+			slot.titleLabel.TextColor3 = if qty > 0 then info.color else COLORS.TextMuted
+			slot.qtyLabel.Text = "x" .. tostring(qty)
+			slot.qtyLabel.TextColor3 = if qty > 0 then COLORS.Gold else COLORS.MutedRed
+			slot.qtyLabel.Visible = true
+			slot.accentBar.BackgroundColor3 = if qty > 0 then info.color else COLORS.Stroke
+			slot.accentBar.BackgroundTransparency = if qty > 0 then 0.1 else 0.72
+			slot.stroke.Color = if qty > 0 then info.color else COLORS.Stroke
+			slot.stroke.Transparency = if qty > 0 then 0.35 else 0.8
+			slot.button.BackgroundTransparency = if qty > 0 then 0.16 else 0.34
+		else
+			slot.titleLabel.Text = "—"
+			slot.titleLabel.TextColor3 = COLORS.TextMuted
+			slot.qtyLabel.Visible = false
+			slot.accentBar.BackgroundColor3 = COLORS.Stroke
+			slot.accentBar.BackgroundTransparency = 0.85
+			slot.stroke.Color = COLORS.Stroke
+			slot.stroke.Transparency = 0.84
+			slot.button.BackgroundTransparency = 0.36
+		end
+	end
+end
+
+for _, def in ipairs(QUICK_CONS_DEFS) do
+	local btn = Instance.new("TextButton")
+	btn.Name = "ConsumableSlot_" .. def.keyText
+	btn.Size = UDim2.fromOffset(50, 50)
+	btn.BackgroundColor3 = COLORS.TrackBg
+	btn.BackgroundTransparency = 0.36
+	btn.BorderSizePixel = 0
+	btn.AutoButtonColor = false
+	btn.Text = ""
+	btn.ClipsDescendants = true
+	btn.LayoutOrder = def.order
+	btn.Parent = consumableBar
+	addCorner(btn, 7)
+	local slotStroke = addStroke(btn, COLORS.Stroke, 0.84, 1)
+
+	local accentBar = Instance.new("Frame")
+	accentBar.Name = "AccentBar"
+	accentBar.AnchorPoint = Vector2.new(0, 1)
+	accentBar.Position = UDim2.fromScale(0, 1)
+	accentBar.Size = UDim2.new(1, 0, 0, 2)
+	accentBar.BackgroundColor3 = COLORS.Stroke
+	accentBar.BackgroundTransparency = 0.85
+	accentBar.BorderSizePixel = 0
+	accentBar.ZIndex = 3
+	accentBar.Parent = btn
+
+	createDiscreteKeyLabel(btn, def.keyText, COLORS.Gold)
+
+	local titleLabel = Instance.new("TextLabel")
+	titleLabel.Name = "ShortName"
+	titleLabel.Position = UDim2.fromOffset(2, 16)
+	titleLabel.Size = UDim2.new(1, -4, 0, 16)
+	titleLabel.BackgroundTransparency = 1
+	titleLabel.Font = Enum.Font.GothamBlack
+	titleLabel.Text = "—"
+	titleLabel.TextSize = 9
+	titleLabel.TextColor3 = COLORS.TextMuted
+	titleLabel.ZIndex = 4
+	titleLabel.Parent = btn
+
+	local qtyLabel = Instance.new("TextLabel")
+	qtyLabel.Name = "QtyLabel"
+	qtyLabel.AnchorPoint = Vector2.new(1, 1)
+	qtyLabel.Position = UDim2.new(1, -3, 1, -3)
+	qtyLabel.Size = UDim2.fromOffset(26, 13)
+	qtyLabel.BackgroundTransparency = 1
+	qtyLabel.Font = Enum.Font.GothamBold
+	qtyLabel.Text = "x0"
+	qtyLabel.TextSize = 10
+	qtyLabel.TextColor3 = COLORS.Gold
+	qtyLabel.TextXAlignment = Enum.TextXAlignment.Right
+	qtyLabel.Visible = false
+	qtyLabel.ZIndex = 5
+	qtyLabel.Parent = btn
+
+	local slotRef: ConsumableQuickSlotRefs = {
+		attrName = def.attrName,
+		keyText = def.keyText,
+		keyCode = def.keyCode,
+		button = btn,
+		stroke = slotStroke,
+		titleLabel = titleLabel,
+		qtyLabel = qtyLabel,
+		accentBar = accentBar,
+	}
+	table.insert(consumableQuickSlots, slotRef)
+
+	btn.Activated:Connect(function()
+		triggerQuickConsumable(slotRef)
+	end)
+end
+
+refreshConsumableQuickSlots()
 
 -- ============================================================================
 -- 4. BARRA DE CARGA PESADA (HEAVY CHARGE — SLOT 2)
@@ -2427,6 +2610,25 @@ table.insert(globalConnections, RunService.RenderStepped:Connect(function(dt: nu
 	if state.comboCount >= 2 then
 		local comboPulse = 0.5 + 0.5 * math.sin(now * 8)
 		comboStroke.Transparency = 0.08 + (1 - comboPulse) * 0.28
+	end
+end))
+
+-- Sincronização e atalhos [Z] / [X] dos 2 slots de consumíveis na barra inferior
+table.insert(globalConnections, localPlayer:GetAttributeChangedSignal("QuickConsumable1"):Connect(refreshConsumableQuickSlots))
+table.insert(globalConnections, localPlayer:GetAttributeChangedSignal("QuickConsumable2"):Connect(refreshConsumableQuickSlots))
+table.insert(globalConnections, localPlayer:GetAttributeChangedSignal("QuickConsCountsJson"):Connect(refreshConsumableQuickSlots))
+table.insert(globalConnections, UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+	if gameProcessed or UserInputService:GetFocusedTextBox() then
+		return
+	end
+	if localPlayer:GetAttribute("IsMenuOpen") == true then
+		return
+	end
+	for _, slot in ipairs(consumableQuickSlots) do
+		if input.KeyCode == slot.keyCode then
+			triggerQuickConsumable(slot)
+			break
+		end
 	end
 end))
 

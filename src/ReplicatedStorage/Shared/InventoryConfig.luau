@@ -219,7 +219,7 @@ local InventoryConfig = {
 			Desc = "Recupera Chakra rapidamente durante o combate.",
 			ChakraRestore = 45,
 			Cooldown = 4,
-			InitialQty = 2,
+			InitialQty = 0,
 		},
 		PilulaStamina = {
 			Id = "PilulaStamina",
@@ -227,7 +227,7 @@ local InventoryConfig = {
 			Desc = "Restaura fôlego para dashes, saltos e defesas.",
 			StaminaRestore = 50,
 			Cooldown = 4,
-			InitialQty = 2,
+			InitialQty = 0,
 		},
 		RamenIchiraku = {
 			Id = "RamenIchiraku",
@@ -235,7 +235,7 @@ local InventoryConfig = {
 			Desc = "Refeição quente que restaura vitalidade em campo.",
 			HpRestore = 40,
 			Cooldown = 5,
-			InitialQty = 1,
+			InitialQty = 0,
 		},
 	} :: { [string]: ConsumableConfig },
 

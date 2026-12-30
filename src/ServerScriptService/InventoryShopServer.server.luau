@@ -16,6 +16,7 @@ local InventoryConfig = require(SharedFolder:WaitForChild("InventoryConfig"))
 local RemotesRegistry = require(SharedFolder:WaitForChild("RemotesRegistry"))
 local CoreFolder = script.Parent:WaitForChild("Core")
 local PlayerDataService = require(CoreFolder:WaitForChild("PlayerDataService"))
+local InventoryBridge = require(CoreFolder:WaitForChild("InventoryBridge"))
 
 --------------------------------------------------------------------------------
 -- RemoteEvents via RemotesRegistry
@@ -838,8 +839,8 @@ MarketplaceService.ProcessReceipt = function(receiptInfo: { [string]: any }): En
 	for _, item in InventoryConfig.ShopItems do
 		if item.Kind == "Product" and item.AssetId > 0 and item.AssetId == productId then
 			if item.Id == "PacoteRamen" then
-				for consId, consCfg in InventoryConfig.Consumables do
-					state.consumables[consId] = math.max(state.consumables[consId] or 0, consCfg.InitialQty)
+				for consId, _ in InventoryConfig.Consumables do
+					state.consumables[consId] = (state.consumables[consId] or 0) + 3
 				end
 				sendInventorySnapshot(player, state)
 				shopRemote:FireClient(player, "Notice", "Kit Ramen & Pílulas recebido com sucesso!")
@@ -972,6 +973,41 @@ debugRemote.OnServerEvent:Connect(function(player: Player, action: any)
 		debugRemote:FireClient(player, "RefillClientResources")
 	end
 end)
+
+--------------------------------------------------------------------------------
+-- Registro no InventoryBridge (sincronia em tempo real com Lojas Ryō e Boss Drops)
+--------------------------------------------------------------------------------
+
+InventoryBridge.Register({
+	GrantEquipable = function(player: Player, itemId: string): boolean
+		local state = playerStates[player]
+		if not state or not InventoryConfig.Equipables[itemId] then
+			return false
+		end
+		if state.owned[itemId] == true then
+			return false
+		end
+		state.owned[itemId] = true
+		sendInventorySnapshot(player, state)
+		return true
+	end,
+	GrantConsumable = function(player: Player, itemId: string, qty: number): boolean
+		local state = playerStates[player]
+		if not state or not InventoryConfig.Consumables[itemId] then
+			return false
+		end
+		local cur = state.consumables[itemId] or 0
+		state.consumables[itemId] = math.min(99, cur + math.max(1, math.floor(qty)))
+		sendInventorySnapshot(player, state)
+		return true
+	end,
+	SyncPlayer = function(player: Player)
+		local state = playerStates[player]
+		if state then
+			sendInventorySnapshot(player, state)
+		end
+	end,
+})
 
 --------------------------------------------------------------------------------
 -- Inicialização para jogadores já conectados e futuros

@@ -6,10 +6,15 @@
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 
 local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
 local EndgameConfig = require(SharedFolder:WaitForChild("EndgameConfig"))
+local InventoryConfig = require(SharedFolder:WaitForChild("InventoryConfig"))
 local RemotesRegistry = require(SharedFolder:WaitForChild("RemotesRegistry"))
+local CoreFolder = ServerScriptService:WaitForChild("Core")
+local PlayerDataService = require(CoreFolder:WaitForChild("PlayerDataService"))
+local InventoryBridge = require(CoreFolder:WaitForChild("InventoryBridge"))
 
 local socialRemote = RemotesRegistry.GetOrCreateRemoteEvent(EndgameConfig.SocialRemoteName)
 local globalBannerRemote = RemotesRegistry.GetOrCreateRemoteEvent(EndgameConfig.GlobalBannerRemoteName)
@@ -218,7 +223,18 @@ local function findTargetPlayer(nameOrId: any): Player?
 	return nil
 end
 
-socialRemote.OnServerEvent:Connect(function(player: Player, action: any, arg1: any)
+type PendingTradeOffer = {
+	sender: Player,
+	ryoAmount: number,
+	consumableId: string?,
+	consumableQty: number,
+	expiresAt: number,
+}
+
+local pendingTradeOffers: { [Player]: PendingTradeOffer } = {}
+local lastTradeActionAt: { [Player]: number } = {}
+
+socialRemote.OnServerEvent:Connect(function(player: Player, action: any, arg1: any, arg2: any, arg3: any)
 	if typeof(action) ~= "string" then
 		return
 	end
@@ -318,12 +334,109 @@ socialRemote.OnServerEvent:Connect(function(player: Player, action: any, arg1: a
 			return
 		end
 		startDuel(challenge.challenger, player)
+	elseif action == "OfferTrade" then
+		local now = os.clock()
+		if now - (lastTradeActionAt[player] or -100) < 2.5 then
+			socialRemote:FireClient(player, "Notice", { Message = "Aguarde antes de enviar outra proposta de troca.", IsError = true })
+			return
+		end
+		local target = findTargetPlayer(arg1)
+		if not target or target == player then
+			socialRemote:FireClient(player, "Notice", { Message = "Jogador inválido para troca.", IsError = true })
+			return
+		end
+		local ryoAmt = if typeof(arg2) == "number" and arg2 == arg2 then math.clamp(math.floor(arg2), 0, 50000) else 0
+		local consId = if typeof(arg3) == "string" and InventoryConfig.Consumables[arg3] ~= nil then arg3 else nil
+		local consQty = if consId then 1 else 0
+		if ryoAmt <= 0 and consQty <= 0 then
+			socialRemote:FireClient(player, "Notice", { Message = "Informe Ryō ou consumível válido para oferecer.", IsError = true })
+			return
+		end
+
+		local senderProfile = PlayerDataService.GetProfile(player)
+		if not senderProfile then
+			return
+		end
+		if senderProfile.Progression.Ryo < ryoAmt then
+			socialRemote:FireClient(player, "Notice", { Message = string.format("Ryō insuficiente (você tem ¥ %d).", senderProfile.Progression.Ryo), IsError = true })
+			return
+		end
+		if consId and (senderProfile.Inventory.Consumables[consId] or 0) < consQty then
+			socialRemote:FireClient(player, "Notice", { Message = "Você não possui esse consumível disponível.", IsError = true })
+			return
+		end
+
+		lastTradeActionAt[player] = now
+		pendingTradeOffers[target] = {
+			sender = player,
+			ryoAmount = ryoAmt,
+			consumableId = consId,
+			consumableQty = consQty,
+			expiresAt = now + 45,
+		}
+		local summary = if consId and ryoAmt > 0
+			then string.format("¥ %d + 1x %s", ryoAmt, InventoryConfig.Consumables[consId].Name)
+			elseif consId then string.format("1x %s", InventoryConfig.Consumables[consId].Name)
+			else string.format("¥ %d Ryō", ryoAmt)
+		socialRemote:FireClient(target, "TradeOffer", {
+			senderName = player.DisplayName,
+			summary = summary,
+		})
+		socialRemote:FireClient(player, "Notice", { Message = string.format("Proposta (%s) enviada para %s!", summary, target.DisplayName), IsError = false })
+	elseif action == "AcceptTrade" then
+		local offer = pendingTradeOffers[player]
+		pendingTradeOffers[player] = nil
+		if not offer or os.clock() > offer.expiresAt or offer.sender.Parent ~= Players then
+			socialRemote:FireClient(player, "Notice", { Message = "Proposta de troca expirada ou jogador saiu.", IsError = true })
+			return
+		end
+		local sender = offer.sender
+		local debitedOk, debitMsg = PlayerDataService.MutateProfile(sender, function(p)
+			if p.Progression.Ryo < offer.ryoAmount then
+				return false, "O remetente não possui mais Ryō suficiente."
+			end
+			if offer.consumableId and (p.Inventory.Consumables[offer.consumableId] or 0) < offer.consumableQty then
+				return false, "O remetente não possui mais o consumível."
+			end
+			p.Progression.Ryo -= offer.ryoAmount
+			if offer.consumableId then
+				p.Inventory.Consumables[offer.consumableId] = math.max(0, (p.Inventory.Consumables[offer.consumableId] or 0) - offer.consumableQty)
+			end
+			return true, "ok"
+		end)
+		if not debitedOk then
+			socialRemote:FireClient(player, "Notice", { Message = debitMsg, IsError = true })
+			return
+		end
+
+		PlayerDataService.MutateProfile(player, function(p)
+			p.Progression.Ryo += offer.ryoAmount
+			if offer.consumableId then
+				p.Inventory.Consumables[offer.consumableId] = math.min(99, (p.Inventory.Consumables[offer.consumableId] or 0) + offer.consumableQty)
+			end
+			return true, "ok"
+		end)
+		if offer.consumableId then
+			InventoryBridge.GrantConsumable(player, offer.consumableId, offer.consumableQty)
+		end
+
+		socialRemote:FireClient(player, "Notice", { Message = "Troca concluída com " .. sender.DisplayName .. "!", IsError = false })
+		socialRemote:FireClient(sender, "Notice", { Message = player.DisplayName .. " aceitou sua proposta de troca!", IsError = false })
+	elseif action == "DeclineTrade" then
+		local offer = pendingTradeOffers[player]
+		pendingTradeOffers[player] = nil
+		if offer and offer.sender.Parent == Players then
+			socialRemote:FireClient(offer.sender, "Notice", { Message = player.DisplayName .. " recusou a proposta de troca.", IsError = true })
+		end
+		socialRemote:FireClient(player, "Notice", { Message = "Proposta de troca recusada.", IsError = false })
 	end
 end)
 
 Players.PlayerRemoving:Connect(function(player: Player)
 	pendingPartyInvites[player] = nil
 	pendingDuelChallenges[player] = nil
+	pendingTradeOffers[player] = nil
+	lastTradeActionAt[player] = nil
 	leaveParty(player)
 	local duel = activeDuels[player]
 	if duel then

@@ -54,6 +54,7 @@ export type RPG = {
 	BossItems: { [string]: number },
 	EquippedBijuu: string,
 	UnlockedBijuus: { string },
+	ActiveQuests: { [string]: number },
 	MissionProgress: { [string]: number },
 	CompletedMissions: { string },
 }
@@ -301,6 +302,7 @@ function ProfileSchema.CreateDefaultProfile(): PlayerProfile
 			BossItems = {},
 			EquippedBijuu = "Nenhuma",
 			UnlockedBijuus = {},
+			ActiveQuests = {},
 			MissionProgress = {},
 			CompletedMissions = {},
 		},
@@ -476,6 +478,15 @@ function ProfileSchema.MigrateAndSanitize(rawData: any): PlayerProfile
 		end
 	end
 
+	local activeQuests: { [string]: number } = {}
+	if typeof(rpgSrc.ActiveQuests) == "table" then
+		for key, value in rpgSrc.ActiveQuests do
+			if typeof(key) == "string" and isFiniteNumber(value) then
+				activeQuests[key] = sanitizeNonNegativeInt(value, 0, 0)
+			end
+		end
+	end
+
 	local missionProgress: { [string]: number } = {}
 	if typeof(rpgSrc.MissionProgress) == "table" then
 		for key, value in rpgSrc.MissionProgress do
@@ -583,6 +594,7 @@ function ProfileSchema.MigrateAndSanitize(rawData: any): PlayerProfile
 			BossItems = bossItems,
 			EquippedBijuu = sanitizeString(rpgSrc.EquippedBijuu, "Nenhuma"),
 			UnlockedBijuus = sanitizeStringArray(rpgSrc.UnlockedBijuus, 12),
+			ActiveQuests = activeQuests,
 			MissionProgress = missionProgress,
 			CompletedMissions = sanitizeStringArray(rpgSrc.CompletedMissions, 64),
 		},

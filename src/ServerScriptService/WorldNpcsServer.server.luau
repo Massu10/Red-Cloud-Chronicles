@@ -16,6 +16,7 @@ local JutsuConfig = require(SharedFolder:WaitForChild("JutsuConfig"))
 local RemotesRegistry = require(SharedFolder:WaitForChild("RemotesRegistry"))
 local CoreFolder = ServerScriptService:WaitForChild("Core")
 local PlayerDataService = require(CoreFolder:WaitForChild("PlayerDataService"))
+local InventoryBridge = require(CoreFolder:WaitForChild("InventoryBridge"))
 local ShinobiNpcFactory = require(CoreFolder:WaitForChild("ShinobiNpcFactory"))
 
 local worldNpcRemote = RemotesRegistry.GetOrCreateRemoteEvent("WorldNpcAction")
@@ -39,7 +40,7 @@ type NpcSpawnDef = {
 	TorsoColor: Color3,
 	AccentColor: Color3,
 	ActionText: string,
-	Kind: "Shop" | "Mission" | "Travel" | "Dialogue",
+	Kind: "Shop" | "Mission" | "Travel" | "Dialogue" | "Simulator",
 	Param: string, -- ShopCategory, GiverId, CurrentInstanceId, ou frase
 }
 
@@ -218,7 +219,21 @@ local WORLD_NPCS: { NpcSpawnDef } = {
 		AccentColor = Color3.fromRGB(255, 196, 86),
 		ActionText = "Conversar",
 		Kind = "Dialogue",
-		Param = "Aperte [M] para ver o mapa completo do mundo, [I] para o Inventário 3D e [K] para Exames, Forja, Party e Bijūs!",
+		Param = "Aperte [M] para ver o mapa completo do mundo, [I] para o Inventário 3D e [K] para Forja, Party, Clã e Bijūs!",
+	},
+	-- BLOCO 6A: SIMULADOR ANBU / ARENA DE TREINO ESPECTRAL (Campo 7)
+	{
+		Id = "Npc_SimuladorANBU",
+		Name = "Operativo ANBU (Simulador)",
+		Subtitle = "ARENA DE TREINO ESPECTRAL • PARRY & ECO",
+		Archetype = "Cacador",
+		Pos = Vector3.new(14, 3.6, 36),
+		LookAt = Vector3.new(26, 3.6, 26),
+		TorsoColor = Color3.fromRGB(28, 32, 44),
+		AccentColor = Color3.fromRGB(168, 118, 255),
+		ActionText = "Abrir Simulador ANBU",
+		Kind = "Simulator",
+		Param = "AnbuSimulator",
 	},
 }
 
@@ -243,16 +258,24 @@ for _, def in WORLD_NPCS do
 
 	npc.model:SetAttribute("IsG2Enemy", false)
 	npc.root.Anchored = true
-	npc.root.CFrame = CFrame.lookAt(def.Pos, Vector3.new(def.LookAt.X, def.Pos.Y, def.LookAt.Z))
+	npc.model:PivotTo(CFrame.lookAt(def.Pos, Vector3.new(def.LookAt.X, def.Pos.Y, def.LookAt.Z)))
+
+	local promptAnchor = Instance.new("Attachment")
+	promptAnchor.Name = "NpcPromptAnchor"
+	promptAnchor.Position = Vector3.new(0, 1.2, -1.6)
+	promptAnchor.Parent = npc.root
 
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "WorldNpcPrompt"
 	prompt.ActionText = def.ActionText
 	prompt.ObjectText = def.Name
 	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 11
+	prompt.MaxActivationDistance = 14
+	prompt.RequiresLineOfSight = false
+	prompt.Exclusivity = Enum.ProximityPromptExclusivity.OnePerButton
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
-	prompt.Parent = npc.root
+	prompt.UIOffset = Vector2.new(0, -14)
+	prompt.Parent = promptAnchor
 
 	prompt.Triggered:Connect(function(player: Player)
 		worldNpcRemote:FireClient(player, "Open", {
@@ -303,46 +326,21 @@ worldNpcRemote.OnServerEvent:Connect(function(player: Player, action: any, arg1:
 				end
 				p.Progression.Ryo -= chosen.PriceRyo
 				p.Inventory.OwnedEquipables[chosen.Id] = true
-				return true, string.format("Comprado: %s (-¥ %d)! Abra [I] para equipar.", chosen.Name, chosen.PriceRyo)
+				return true, string.format("Comprado: %s (-¥ %d)! Já disponível no [I].", chosen.Name, chosen.PriceRyo)
 			else
 				p.Progression.Ryo -= chosen.PriceRyo
 				local cur = p.Inventory.Consumables[chosen.Id] or 0
 				p.Inventory.Consumables[chosen.Id] = math.min(99, cur + 1)
-				return true, string.format("Comprado: +1 %s (-¥ %d)!", chosen.Name, chosen.PriceRyo)
+				return true, string.format("Comprado: +1 %s (-¥ %d)! Já disponível no [I].", chosen.Name, chosen.PriceRyo)
 			end
-		end)
-		worldNpcRemote:FireClient(player, "Notice", { Message = msg, IsError = not ok })
-
-	elseif action == "CompleteWorldMission" and typeof(arg1) == "string" then
-		local chosen: WorldConfig.WorldMissionConfig? = nil
-		for _, m in WorldConfig.WorldMissions do
-			if m.Id == arg1 then
-				chosen = m
-				break
-			end
-		end
-		if not chosen then
-			worldNpcRemote:FireClient(player, "Notice", { Message = "Missão inválida.", IsError = true })
-			return
-		end
-
-		local ok, msg = PlayerDataService.MutateProfile(player, function(p)
-			if p.Progression.Level < chosen.MinLevel then
-				return false, string.format("Requer Nível %d para esta missão.", chosen.MinLevel)
-			end
-			local prog = p.RPG.MissionProgress[chosen.GoalKey] or 0
-			if prog < chosen.Goal then
-				return false, string.format("Objetivo incompleto (%d/%d).", prog, chosen.Goal)
-			end
-			p.RPG.MissionProgress[chosen.GoalKey] = prog - chosen.Goal
-			p.Progression.Ryo += chosen.Ryo
-			if not table.find(p.RPG.CompletedMissions, chosen.Id) then
-				table.insert(p.RPG.CompletedMissions, chosen.Id)
-			end
-			return true, string.format("Missão %s concluída! +%d XP, +%d Ryō", chosen.Name, chosen.Xp, chosen.Ryo)
 		end)
 		if ok then
-			PlayerDataService.AddXp(player, chosen.Xp)
+			-- Sincroniza imediatamente com o cache em RAM do InventoryShopServer e envia Sync ao cliente
+			if chosen.Kind == "Equipable" then
+				InventoryBridge.GrantEquipable(player, chosen.Id)
+			else
+				InventoryBridge.GrantConsumable(player, chosen.Id, 1)
+			end
 		end
 		worldNpcRemote:FireClient(player, "Notice", { Message = msg, IsError = not ok })
 

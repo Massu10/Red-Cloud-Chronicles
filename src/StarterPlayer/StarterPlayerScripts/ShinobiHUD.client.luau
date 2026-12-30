@@ -11,6 +11,9 @@ local TweenService = game:GetService("TweenService")
 
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui") :: PlayerGui
+local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
+local VfxKitRegistry = require(SharedFolder:WaitForChild("VfxKitRegistry"))
+local lastObservedLevel: number? = nil
 
 -- Limpa quaisquer instâncias anteriores de HUD antes de construir a nova
 local function destroyExistingHuds()
@@ -70,9 +73,9 @@ local LOW_CHAKRA_ALERT_RED = Color3.fromRGB(255, 92, 108)
 
 -- Dimensões base para cálculo responsivo anti-sobreposição
 local STATUS_PANEL_WIDTH = 276
-local STATUS_PANEL_HEIGHT = 150
+local STATUS_PANEL_HEIGHT = 162
 local STATUS_MARGIN_LEFT = 18
-local HOTBAR_BASE_WIDTH = 704 -- UtilityBar (122) + 18 + CombatBar (178) + 18 + JutsuBar (368)
+local HOTBAR_BASE_WIDTH = 520 -- Compactado: apenas slots reais/equipados aparecem na JutsuBar
 
 -- Helpers de criação de UI
 local function addCorner(parent: Instance, radius: number): UICorner
@@ -352,8 +355,8 @@ end)
 
 local displayNameLabel = Instance.new("TextLabel")
 displayNameLabel.Name = "DisplayNameLabel"
-displayNameLabel.Position = UDim2.fromOffset(56, 4)
-displayNameLabel.Size = UDim2.new(1, -56, 0, 20)
+displayNameLabel.Position = UDim2.fromOffset(56, 2)
+displayNameLabel.Size = UDim2.new(1, -56, 0, 18)
 displayNameLabel.BackgroundTransparency = 1
 displayNameLabel.Font = Enum.Font.GothamBold
 displayNameLabel.Text = localPlayer.DisplayName
@@ -365,16 +368,29 @@ displayNameLabel.TextStrokeColor3 = Color3.fromRGB(8, 10, 14)
 displayNameLabel.TextStrokeTransparency = 0.55
 displayNameLabel.Parent = statusHeader
 
+local rpgMetaLabel = Instance.new("TextLabel")
+rpgMetaLabel.Name = "RpgMetaLabel"
+rpgMetaLabel.Position = UDim2.fromOffset(56, 20)
+rpgMetaLabel.Size = UDim2.new(1, -56, 0, 14)
+rpgMetaLabel.BackgroundTransparency = 1
+rpgMetaLabel.Font = Enum.Font.GothamMedium
+rpgMetaLabel.Text = "Nv. 1 • Estudante • ¥ 100"
+rpgMetaLabel.TextColor3 = COLORS.Gold
+rpgMetaLabel.TextSize = 10
+rpgMetaLabel.TextXAlignment = Enum.TextXAlignment.Left
+rpgMetaLabel.TextTruncate = Enum.TextTruncate.AtEnd
+rpgMetaLabel.Parent = statusHeader
+
 local statusAlertLabel = Instance.new("TextLabel")
 statusAlertLabel.Name = "AlertTag"
-statusAlertLabel.Position = UDim2.fromOffset(56, 25)
-statusAlertLabel.Size = UDim2.new(1, -56, 0, 16)
+statusAlertLabel.Position = UDim2.fromOffset(56, 34)
+statusAlertLabel.Size = UDim2.new(1, -56, 0, 13)
 statusAlertLabel.BackgroundTransparency = 1
 statusAlertLabel.Font = Enum.Font.GothamBold
 statusAlertLabel.Text = ""
 statusAlertLabel.TextColor3 = COLORS.ChakraCyan
-statusAlertLabel.TextSize = 10
-statusAlertLabel.TextXAlignment = Enum.TextXAlignment.Right
+statusAlertLabel.TextSize = 9
+statusAlertLabel.TextXAlignment = Enum.TextXAlignment.Left
 statusAlertLabel.TextTruncate = Enum.TextTruncate.AtEnd
 statusAlertLabel.Parent = statusHeader
 
@@ -394,6 +410,27 @@ barsLayout.Parent = barsContainer
 local hpBar = createResourceBar("HPBar", barsContainer, 1, COLORS.HpGreenDark, COLORS.HpGreen, "HP 100/100")
 local chakraBar = createResourceBar("ChakraBar", barsContainer, 2, COLORS.ChakraBlue, COLORS.ChakraCyan, "CHAKRA 100/100")
 local staminaBar = createResourceBar("StaminaBar", barsContainer, 3, COLORS.StaminaYellowDark, COLORS.StaminaYellow, "STAMINA 100/100")
+
+-- Barra fina de XP logo abaixo das 3 barras principais
+local xpTrack = Instance.new("Frame")
+xpTrack.Name = "XPBar"
+xpTrack.LayoutOrder = 4
+xpTrack.Size = UDim2.new(1, 0, 0, 6)
+xpTrack.BackgroundColor3 = COLORS.TrackBg
+xpTrack.BackgroundTransparency = 0.15
+xpTrack.BorderSizePixel = 0
+xpTrack.ClipsDescendants = true
+xpTrack.Parent = barsContainer
+addCorner(xpTrack, 3)
+addStroke(xpTrack, COLORS.Gold, 0.72, 1)
+
+local xpFill = Instance.new("Frame")
+xpFill.Name = "Fill"
+xpFill.Size = UDim2.fromScale(0, 1)
+xpFill.BackgroundColor3 = COLORS.Gold
+xpFill.BorderSizePixel = 0
+xpFill.Parent = xpTrack
+addCorner(xpFill, 3)
 
 -- ============================================================================
 -- 2. BADGE FLUTUANTE DE COMBO (VISÍVEL SOMENTE QUANDO ComboCount >= 2)
@@ -826,6 +863,7 @@ for offset, keyText in ipairs(JUTSU_KEYS) do
 	btn.AutoButtonColor = false
 	btn.Text = ""
 	btn.ClipsDescendants = true
+	btn.Visible = false -- Só exibe slots com Jutsu realmente equipado (evita slots vazios na HUD)
 	btn.LayoutOrder = offset
 	btn.Parent = jutsuBar
 	addCorner(btn, 7)
@@ -1541,11 +1579,13 @@ local function resolveJutsuInfo(jutsuId: string): ResolvedJutsuInfo?
 end
 
 local function updateJutsuHotbarVisuals()
+	local equippedCount = 0
 	for _, keyText in ipairs(JUTSU_KEYS) do
 		local slot = jutsuHotbarSlots[keyText]
 		local jutsuId = currentJutsuLoadoutSlots[keyText] or ""
 		local info = resolveJutsuInfo(jutsuId)
 		if info then
+			equippedCount += 1
 			local iconId = getAssetIcon(jutsuId)
 			if iconId then
 				slot.iconImage.Image = iconId
@@ -1556,6 +1596,7 @@ local function updateJutsuHotbarVisuals()
 				slot.iconImage.Visible = false
 			end
 			slot.hasJutsu = true
+			slot.button.Visible = true
 			slot.accentColor = info.Color
 			slot.stroke.Color = info.Color
 			slot.stroke.Transparency = 0.36
@@ -1570,6 +1611,7 @@ local function updateJutsuHotbarVisuals()
 			slot.iconImage.Image = ""
 			slot.iconImage.Visible = false
 			slot.hasJutsu = false
+			slot.button.Visible = false
 			slot.accentColor = COLORS.Stroke
 			slot.stroke.Color = COLORS.Stroke
 			slot.stroke.Transparency = 0.84
@@ -1584,6 +1626,7 @@ local function updateJutsuHotbarVisuals()
 			slot.lastCooldownTenths = -1
 		end
 	end
+	jutsuBar.Visible = equippedCount > 0
 end
 
 local function refreshStaticAssetIcons()
@@ -1977,6 +2020,32 @@ watchAttribute("IsCastingJutsu", function()
 	state.isCastingJutsu = getBoolAttr("IsCastingJutsu", false)
 end)
 watchAttribute("JutsuLoadoutJson", syncJutsuLoadoutFromAttribute)
+
+local function updateRpgStatusHeader()
+	local lvl = math.max(1, math.floor(getNumberAttr("Level", 1)))
+	local rank = getStringAttr("ShinobiRank", "Estudante")
+	local ryo = math.max(0, math.floor(getNumberAttr("Ryo", 100)))
+	local xp = math.max(0, getNumberAttr("XP", 0))
+	local maxXp = math.max(1, getNumberAttr("MaxXP", 100))
+	rpgMetaLabel.Text = string.format("Nv. %d • %s • ¥ %d", lvl, rank, ryo)
+	xpFill.Size = UDim2.fromScale(math.clamp(xp / maxXp, 0, 1), 1)
+
+	if lastObservedLevel ~= nil and lvl > lastObservedLevel then
+		local char = localPlayer.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if root and root:IsA("BasePart") then
+			VfxKitRegistry.SpawnKit("LevelUpBurst", root.CFrame, 1.15)
+		end
+	end
+	lastObservedLevel = lvl
+end
+
+watchAttribute("Level", updateRpgStatusHeader)
+watchAttribute("ShinobiRank", updateRpgStatusHeader)
+watchAttribute("Ryo", updateRpgStatusHeader)
+watchAttribute("XP", updateRpgStatusHeader)
+watchAttribute("MaxXP", updateRpgStatusHeader)
+updateRpgStatusHeader()
 
 for _, keyText in ipairs(JUTSU_KEYS) do
 	local slot = jutsuHotbarSlots[keyText]

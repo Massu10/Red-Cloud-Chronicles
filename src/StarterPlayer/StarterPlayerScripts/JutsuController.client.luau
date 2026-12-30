@@ -14,6 +14,8 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local localPlayer = Players.LocalPlayer
+local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
+local VfxKitRegistry = require(SharedFolder:WaitForChild("VfxKitRegistry"))
 
 local SPARK_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds"
 local SMOKE_TEXTURE = "rbxasset://textures/particles/smoke_main.dds"
@@ -673,6 +675,7 @@ local function vfxKatonExplosion(pos: Vector3, radius: number?)
 	if typeof(pos) ~= "Vector3" then
 		return
 	end
+	VfxKitRegistry.SpawnKit("KatonExplosion", CFrame.new(pos), math.clamp((radius or 9.5) / 9.5, 0.7, 1.6))
 	local rad = math.max(4, tonumber(radius) or 12)
 	playSfx("GuardBreak", pos)
 
@@ -775,6 +778,7 @@ local function vfxDotonDoryuheki(pos: Vector3, lookDir: Vector3?)
 	if typeof(pos) ~= "Vector3" then
 		return
 	end
+	VfxKitRegistry.SpawnKit("DotonDust", CFrame.new(pos), 1.15)
 	local dir = if typeof(lookDir) == "Vector3" and lookDir.Magnitude > 0.01 then lookDir.Unit else Vector3.new(0, 0, -1)
 	local right = dir:Cross(Vector3.new(0, 1, 0))
 	if right.Magnitude < 0.01 then
@@ -843,6 +847,8 @@ local function vfxShunshinAprimorado(oldCF: any, newCF: any, _caster: any)
 	if not oldPos or not newPos then
 		return
 	end
+	VfxKitRegistry.SpawnKit("ShunshinPoof", CFrame.new(oldPos), 0.9)
+	VfxKitRegistry.SpawnKit("ShunshinPoof", CFrame.new(newPos), 0.85)
 
 	playSfx("ShunshinPoof", oldPos)
 	spawnPoofAndLeaves(oldPos)
@@ -860,6 +866,7 @@ local function vfxFutonReppushou(origin: Vector3, dir: Vector3, range: number?)
 	if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then
 		return
 	end
+	VfxKitRegistry.SpawnKit("FutonSlash", CFrame.lookAt(origin + dir.Unit * 4, origin + dir.Unit * 10), 1.0)
 	local unitDir = if dir.Magnitude > 0.001 then dir.Unit else Vector3.new(0, 0, -1)
 	local maxRange = math.max(10, tonumber(range) or 36)
 

@@ -101,6 +101,8 @@ local catalogConsumables: { ItemEntry } = {}
 local ownedSet: { [string]: boolean } = {}
 local equippedBySlot: { [string]: string } = {}
 local consumableCounts: { [string]: number } = {}
+local requirementsById: { [string]: { [string]: any } } = {}
+local g1Config: any = nil
 
 local activeTab: string = "Equipables"
 local isOpen: boolean = false
@@ -109,9 +111,11 @@ local inventoryRemote: RemoteEvent? = nil
 -- Conexões e Tweens
 local globalConnections: { RBXScriptConnection } = {}
 local dynamicConnections: { RBXScriptConnection } = {}
+local statusConnections: { RBXScriptConnection } = {}
 local activeCameraConn: RBXScriptConnection? = nil
 local panelTween: Tween? = nil
 local noticeToken: number = 0
+local sendInventoryAction: (action: string, arg1: any?, arg2: any?) -> ()
 
 local function fireOpenMenu(targetMenu: string)
 	local evt = localPlayer:FindFirstChild("OpenMenuEvent")
@@ -184,12 +188,12 @@ screenGui.DisplayOrder = 25
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = playerGui
 
--- Painel centralizado (680x460) com UIScale individual
+-- Painel centralizado (780x480) com UIScale individual
 local panel = Instance.new("Frame")
 panel.Name = "InventoryPanel"
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
 panel.Position = UDim2.fromScale(0.5, 0.5)
-panel.Size = UDim2.fromOffset(680, 460)
+panel.Size = UDim2.fromOffset(780, 480)
 panel.BackgroundColor3 = COLORS.PanelBg
 panel.BackgroundTransparency = 0.08
 panel.BorderSizePixel = 0
@@ -282,7 +286,7 @@ tabLayout.Parent = tabBar
 
 local function createTabBtn(text: string): (TextButton, UIStroke)
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1 / 3, -4, 1, 0)
+	btn.Size = UDim2.new(1 / 4, -4, 1, 0)
 	btn.BackgroundColor3 = COLORS.ButtonBg
 	btn.BackgroundTransparency = 1
 	btn.BorderSizePixel = 0
@@ -300,6 +304,7 @@ end
 local equipTabBtn, equipTabStroke = createTabBtn("EQUIPÁVEIS")
 local consTabBtn, consTabStroke = createTabBtn("CONSUMÍVEIS")
 local loadoutTabBtn, loadoutTabStroke = createTabBtn("LOADOUT")
+local statusTabBtn, statusTabStroke = createTabBtn("STATUS")
 
 -- Banner de aviso interno do inventário
 local noticeBar = Instance.new("TextLabel")
@@ -323,10 +328,10 @@ equipPage.Size = UDim2.new(1, -32, 1, -134)
 equipPage.BackgroundTransparency = 1
 equipPage.Parent = panel
 
--- Coluna esquerda: 6 Slots Equipados
+-- Coluna esquerda: Preview 3D de Corpo Inteiro + 6 Caixinhas de Slots Equipados ao lado
 local slotsCol = Instance.new("Frame")
 slotsCol.Name = "SlotsColumn"
-slotsCol.Size = UDim2.new(0.42, -6, 1, 0)
+slotsCol.Size = UDim2.new(0.56, -6, 1, 0)
 slotsCol.BackgroundColor3 = COLORS.CardBg
 slotsCol.BackgroundTransparency = 0.28
 slotsCol.BorderSizePixel = 0
@@ -339,35 +344,175 @@ slotsTitle.Position = UDim2.fromOffset(10, 8)
 slotsTitle.Size = UDim2.new(1, -20, 0, 18)
 slotsTitle.BackgroundTransparency = 1
 slotsTitle.Font = Enum.Font.GothamBold
-slotsTitle.Text = "SLOTS EQUIPADOS (6)"
+slotsTitle.Text = "PERSONAGEM & EQUIPAMENTOS (6 SLOTS)"
 slotsTitle.TextSize = 11
 slotsTitle.TextColor3 = COLORS.Gold
 slotsTitle.TextXAlignment = Enum.TextXAlignment.Left
 slotsTitle.Parent = slotsCol
 
-local slotsScroll = Instance.new("ScrollingFrame")
-slotsScroll.Position = UDim2.fromOffset(8, 30)
-slotsScroll.Size = UDim2.new(1, -16, 1, -36)
-slotsScroll.BackgroundTransparency = 1
-slotsScroll.BorderSizePixel = 0
-slotsScroll.ScrollBarThickness = 3
-slotsScroll.ScrollBarImageColor3 = COLORS.Gold
-slotsScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-slotsScroll.CanvasSize = UDim2.fromOffset(0, 0)
-slotsScroll.Parent = slotsCol
+local slotsLeftCol = Instance.new("Frame")
+slotsLeftCol.Name = "LeftEquipBoxes"
+slotsLeftCol.Position = UDim2.fromOffset(8, 32)
+slotsLeftCol.Size = UDim2.new(0, 96, 1, -40)
+slotsLeftCol.BackgroundTransparency = 1
+slotsLeftCol.Parent = slotsCol
+local slotsLeftLayout = Instance.new("UIListLayout")
+slotsLeftLayout.FillDirection = Enum.FillDirection.Vertical
+slotsLeftLayout.SortOrder = Enum.SortOrder.LayoutOrder
+slotsLeftLayout.Padding = UDim.new(0, 8)
+slotsLeftLayout.Parent = slotsLeftCol
 
-local slotsListLayout = Instance.new("UIListLayout")
-slotsListLayout.FillDirection = Enum.FillDirection.Vertical
-slotsListLayout.SortOrder = Enum.SortOrder.LayoutOrder
-slotsListLayout.Padding = UDim.new(0, 6)
-slotsListLayout.Parent = slotsScroll
+local slotsRightCol = Instance.new("Frame")
+slotsRightCol.Name = "RightEquipBoxes"
+slotsRightCol.AnchorPoint = Vector2.new(1, 0)
+slotsRightCol.Position = UDim2.new(1, -8, 0, 32)
+slotsRightCol.Size = UDim2.new(0, 96, 1, -40)
+slotsRightCol.BackgroundTransparency = 1
+slotsRightCol.Parent = slotsCol
+local slotsRightLayout = Instance.new("UIListLayout")
+slotsRightLayout.FillDirection = Enum.FillDirection.Vertical
+slotsRightLayout.SortOrder = Enum.SortOrder.LayoutOrder
+slotsRightLayout.Padding = UDim.new(0, 8)
+slotsRightLayout.Parent = slotsRightCol
+
+-- Preview 3D de corpo inteiro no centro entre as caixinhas
+local previewFrame = Instance.new("Frame")
+previewFrame.Name = "CharacterPreviewFrame"
+previewFrame.Position = UDim2.fromOffset(110, 32)
+previewFrame.Size = UDim2.new(1, -220, 1, -40)
+previewFrame.BackgroundColor3 = COLORS.PanelBgBottom
+previewFrame.BackgroundTransparency = 0.12
+previewFrame.BorderSizePixel = 0
+previewFrame.ClipsDescendants = true
+previewFrame.Parent = slotsCol
+addCorner(previewFrame, 8)
+addStroke(previewFrame, COLORS.Gold, 0.55, 1)
+
+local previewViewport = Instance.new("ViewportFrame")
+previewViewport.Name = "PreviewViewport"
+previewViewport.Size = UDim2.new(1, 0, 1, -28)
+previewViewport.BackgroundTransparency = 1
+previewViewport.Ambient = Color3.fromRGB(168, 174, 190)
+previewViewport.LightColor = Color3.fromRGB(255, 248, 236)
+previewViewport.LightDirection = Vector3.new(-0.6, -1, -0.8)
+previewViewport.Parent = previewFrame
+
+local previewWorld = Instance.new("WorldModel")
+previewWorld.Name = "PreviewWorld"
+previewWorld.Parent = previewViewport
+
+local previewCamera = Instance.new("Camera")
+previewCamera.FieldOfView = 36
+previewCamera.Parent = previewViewport
+previewViewport.CurrentCamera = previewCamera
+
+local previewRotLeft = Instance.new("TextButton")
+previewRotLeft.AnchorPoint = Vector2.new(0, 1)
+previewRotLeft.Position = UDim2.new(0, 8, 1, -4)
+previewRotLeft.Size = UDim2.fromOffset(36, 22)
+previewRotLeft.BackgroundColor3 = COLORS.TrackBg
+previewRotLeft.BorderSizePixel = 0
+previewRotLeft.Font = Enum.Font.GothamBold
+previewRotLeft.Text = "◀"
+previewRotLeft.TextSize = 11
+previewRotLeft.TextColor3 = COLORS.Gold
+previewRotLeft.Parent = previewFrame
+addCorner(previewRotLeft, 5)
+
+local previewRotRight = Instance.new("TextButton")
+previewRotRight.AnchorPoint = Vector2.new(1, 1)
+previewRotRight.Position = UDim2.new(1, -8, 1, -4)
+previewRotRight.Size = UDim2.fromOffset(36, 22)
+previewRotRight.BackgroundColor3 = COLORS.TrackBg
+previewRotRight.BorderSizePixel = 0
+previewRotRight.Font = Enum.Font.GothamBold
+previewRotRight.Text = "▶"
+previewRotRight.TextSize = 11
+previewRotRight.TextColor3 = COLORS.Gold
+previewRotRight.Parent = previewFrame
+addCorner(previewRotRight, 5)
+
+local previewHint = Instance.new("TextLabel")
+previewHint.AnchorPoint = Vector2.new(0.5, 1)
+previewHint.Position = UDim2.new(0.5, 0, 1, -4)
+previewHint.Size = UDim2.new(1, -92, 0, 22)
+previewHint.BackgroundTransparency = 1
+previewHint.Font = Enum.Font.GothamMedium
+previewHint.Text = "Girar 360°"
+previewHint.TextSize = 10
+previewHint.TextColor3 = COLORS.TextDim
+previewHint.Parent = previewFrame
+
+local previewYaw = math.rad(180)
+local previewClone: Model? = nil
+
+local function updatePreviewCamera()
+	if not previewClone or not previewClone.Parent then
+		return
+	end
+	previewClone:PivotTo(CFrame.new(0, 0, 0) * CFrame.Angles(0, previewYaw, 0))
+	local cf, size = previewClone:GetBoundingBox()
+	local maxDim = math.max(size.Y, size.X * 1.15, 4.5)
+	local dist = maxDim * 1.52
+	local center = cf.Position
+	previewCamera.CFrame = CFrame.lookAt(center + Vector3.new(0, 0.15, dist), center)
+end
+
+local function refreshCharacterPreview()
+	if previewClone then
+		previewClone:Destroy()
+		previewClone = nil
+	end
+	local char = localPlayer.Character
+	if not char or not char.Parent then
+		return
+	end
+	local prevArchivable = char.Archivable
+	char.Archivable = true
+	local ok, cloned = pcall(function()
+		return char:Clone()
+	end)
+	char.Archivable = prevArchivable
+	if not ok or not cloned or not cloned:IsA("Model") then
+		return
+	end
+	for _, desc in cloned:GetDescendants() do
+		if desc:IsA("BaseScript")
+			or desc:IsA("Sound")
+			or desc:IsA("ForceField")
+			or desc:IsA("BillboardGui")
+			or desc:IsA("Highlight")
+		then
+			desc:Destroy()
+		elseif desc:IsA("BasePart") then
+			desc.Anchored = true
+		end
+	end
+	local hum = cloned:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	end
+	cloned.Parent = previewWorld
+	previewClone = cloned
+	updatePreviewCamera()
+end
+
+table.insert(globalConnections, previewRotLeft.Activated:Connect(function()
+	previewYaw -= math.rad(35)
+	updatePreviewCamera()
+end))
+
+table.insert(globalConnections, previewRotRight.Activated:Connect(function()
+	previewYaw += math.rad(35)
+	updatePreviewCamera()
+end))
 
 -- Coluna direita: Lista de Equipáveis Possuídos
 local ownedCol = Instance.new("Frame")
 ownedCol.Name = "OwnedColumn"
 ownedCol.AnchorPoint = Vector2.new(1, 0)
 ownedCol.Position = UDim2.fromScale(1, 0)
-ownedCol.Size = UDim2.new(0.58, -6, 1, 0)
+ownedCol.Size = UDim2.new(0.44, -6, 1, 0)
 ownedCol.BackgroundColor3 = COLORS.CardBg
 ownedCol.BackgroundTransparency = 0.28
 ownedCol.BorderSizePixel = 0
@@ -575,6 +720,256 @@ poolScrollLayout.SortOrder = Enum.SortOrder.LayoutOrder
 poolScrollLayout.Padding = UDim.new(0, 6)
 poolScrollLayout.Parent = poolScroll
 
+-- Página de Status / Ninja
+local statusPage = Instance.new("Frame")
+statusPage.Name = "StatusPage"
+statusPage.Position = UDim2.fromOffset(16, 102)
+statusPage.Size = UDim2.new(1, -32, 1, -134)
+statusPage.BackgroundTransparency = 1
+statusPage.Visible = false
+statusPage.Parent = panel
+
+local statusCard = Instance.new("Frame")
+statusCard.Size = UDim2.new(1, 0, 1, 0)
+statusCard.BackgroundColor3 = COLORS.CardBg
+statusCard.BackgroundTransparency = 0.28
+statusCard.BorderSizePixel = 0
+statusCard.Parent = statusPage
+addCorner(statusCard, 9)
+addStroke(statusCard, COLORS.Stroke, 0.86, 1)
+
+local statusTitle = Instance.new("TextLabel")
+statusTitle.Position = UDim2.fromOffset(12, 8)
+statusTitle.Size = UDim2.new(1, -24, 0, 20)
+statusTitle.BackgroundTransparency = 1
+statusTitle.Font = Enum.Font.GothamBold
+statusTitle.Text = "STATUS / NINJA"
+statusTitle.TextSize = 12
+statusTitle.TextColor3 = COLORS.Gold
+statusTitle.TextXAlignment = Enum.TextXAlignment.Left
+statusTitle.Parent = statusCard
+
+local statusScroll = Instance.new("ScrollingFrame")
+statusScroll.Position = UDim2.fromOffset(10, 34)
+statusScroll.Size = UDim2.new(1, -20, 1, -44)
+statusScroll.BackgroundTransparency = 1
+statusScroll.BorderSizePixel = 0
+statusScroll.ScrollBarThickness = 4
+statusScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+statusScroll.CanvasSize = UDim2.fromOffset(0, 0)
+statusScroll.Parent = statusCard
+
+local statusLayout = Instance.new("UIListLayout")
+statusLayout.FillDirection = Enum.FillDirection.Vertical
+statusLayout.Padding = UDim.new(0, 8)
+statusLayout.Parent = statusScroll
+
+local function renderStatusPage()
+	for _, conn in statusConnections do
+		conn:Disconnect()
+	end
+	table.clear(statusConnections)
+
+	for _, child in statusScroll:GetChildren() do
+		if not child:IsA("UIListLayout") then
+			child:Destroy()
+		end
+	end
+
+	local level = tonumber(localPlayer:GetAttribute("Level")) or 1
+	local rank = tostring(localPlayer:GetAttribute("ShinobiRank") or "Estudante")
+	local className = tostring(localPlayer:GetAttribute("StarterClass") or "Nenhuma")
+	local points = tonumber(localPlayer:GetAttribute("StatPoints")) or 0
+
+	local unlockedElements: { string } = {}
+	local rawUnlockedJson = localPlayer:GetAttribute("UnlockedElementsJson")
+	if typeof(rawUnlockedJson) == "string" and rawUnlockedJson ~= "" then
+		local okDec, decoded = pcall(HttpService.JSONDecode, HttpService, rawUnlockedJson)
+		if okDec and typeof(decoded) == "table" then
+			for _, elemId in decoded do
+				if typeof(elemId) == "string" then
+					table.insert(unlockedElements, elemId)
+				end
+			end
+		end
+	end
+
+	local elemSummary = if #unlockedElements > 0 then table.concat(unlockedElements, ", ") else "Nenhum"
+
+	local summary = Instance.new("TextLabel")
+	summary.Size = UDim2.new(1, 0, 0, 56)
+	summary.BackgroundColor3 = COLORS.TrackBg
+	summary.BorderSizePixel = 0
+	summary.Font = Enum.Font.GothamBold
+	summary.Text = string.format(
+		"Nv. %d  •  %s  •  Classe: %s\nPontos disponíveis: %d  •  Elementos: %s",
+		level,
+		rank,
+		className,
+		points,
+		elemSummary
+	)
+	summary.TextSize = 12
+	summary.TextColor3 = COLORS.TextPrimary
+	summary.TextWrapped = true
+	summary.Parent = statusScroll
+	addCorner(summary, 7)
+
+	local statNames = { "Ninjutsu", "Taijutsu", "Chakra", "Agilidade", "Vitalidade" }
+	for _, statName in statNames do
+		local attrName = if statName == "Chakra" then "ChakraAttribute" else statName
+		local value = tonumber(localPlayer:GetAttribute(attrName)) or 5
+		local equipBonus = tonumber(localPlayer:GetAttribute("EquipmentBonus" .. statName)) or 0
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, 0, 0, 42)
+		row.BackgroundColor3 = COLORS.TrackBg
+		row.BorderSizePixel = 0
+		row.Parent = statusScroll
+		addCorner(row, 7)
+
+		local label = Instance.new("TextLabel")
+		label.Position = UDim2.fromOffset(10, 0)
+		label.Size = UDim2.new(1, -120, 1, 0)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.GothamBold
+		label.Text = if equipBonus > 0
+			then string.format("%s  •  %d (+%d equip)", statName, value, equipBonus)
+			else string.format("%s  •  %d", statName, value)
+		label.TextSize = 12
+		label.TextColor3 = COLORS.TextPrimary
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label.Parent = row
+
+		local plus = Instance.new("TextButton")
+		plus.AnchorPoint = Vector2.new(1, 0.5)
+		plus.Position = UDim2.new(1, -10, 0.5, 0)
+		plus.Size = UDim2.fromOffset(90, 28)
+		plus.BackgroundColor3 = if points > 0 then Color3.fromRGB(24, 48, 56) else COLORS.TrackBg
+		plus.BorderSizePixel = 0
+		plus.Font = Enum.Font.GothamBold
+		plus.Text = "+1 ponto"
+		plus.TextSize = 11
+		plus.TextColor3 = if points > 0 then COLORS.ChakraCyan else COLORS.TextDim
+		plus.Active = points > 0
+		plus.Parent = row
+		addCorner(plus, 6)
+		table.insert(statusConnections, plus.Activated:Connect(function()
+			if points > 0 then
+				sendInventoryAction("AllocateStat", statName)
+			end
+		end))
+	end
+
+	local reset = Instance.new("TextButton")
+	reset.Size = UDim2.new(1, 0, 0, 36)
+	reset.BackgroundColor3 = COLORS.DangerBg
+	reset.BorderSizePixel = 0
+	reset.Font = Enum.Font.GothamBold
+	reset.Text = "Resetar Atributos"
+	reset.TextSize = 12
+	reset.TextColor3 = COLORS.Danger
+	reset.Parent = statusScroll
+	addCorner(reset, 7)
+	table.insert(statusConnections, reset.Activated:Connect(function()
+		sendInventoryAction("ResetStats")
+	end))
+
+	local masteryTitle = Instance.new("TextLabel")
+	masteryTitle.Size = UDim2.new(1, 0, 0, 22)
+	masteryTitle.BackgroundTransparency = 1
+	masteryTitle.Font = Enum.Font.GothamBold
+	masteryTitle.Text = "MAESTRIA"
+	masteryTitle.TextSize = 11
+	masteryTitle.TextColor3 = COLORS.ChakraCyan
+	masteryTitle.TextXAlignment = Enum.TextXAlignment.Left
+	masteryTitle.Parent = statusScroll
+
+	for _, skillName in { "TaijutsuLight", "TaijutsuHeavy", "Shuriken", "Katon", "Suiton", "Raiton", "Futon", "Doton" } do
+		local mastery = tonumber(localPlayer:GetAttribute("Mastery_" .. skillName)) or 0
+		local mLevel = 0
+		local thresholds = if g1Config then g1Config.MasteryThresholds else { 0, 100, 300, 600, 1000 }
+		for _, threshold in thresholds do
+			if mastery >= threshold then
+				mLevel += 1
+			else
+				break
+			end
+		end
+		mLevel = math.max(0, mLevel - 1)
+		local row = Instance.new("TextLabel")
+		row.Size = UDim2.new(1, 0, 0, 28)
+		row.BackgroundColor3 = COLORS.TrackBg
+		row.BorderSizePixel = 0
+		row.Font = Enum.Font.GothamMedium
+		row.Text = string.format("%s  •  Nv. %d  •  %d EXP", skillName, mLevel, mastery)
+		row.TextSize = 11
+		row.TextColor3 = COLORS.TextPrimary
+		row.Parent = statusScroll
+		addCorner(row, 6)
+	end
+
+	if level >= 5 and className == "Nenhuma" then
+		local classTitle = Instance.new("TextLabel")
+		classTitle.Size = UDim2.new(1, 0, 0, 22)
+		classTitle.BackgroundTransparency = 1
+		classTitle.Font = Enum.Font.GothamBold
+		classTitle.Text = "ESCOLHA SUA ESPECIALIZAÇÃO • GENIN"
+		classTitle.TextSize = 11
+		classTitle.TextColor3 = COLORS.Gold
+		classTitle.TextXAlignment = Enum.TextXAlignment.Left
+		classTitle.Parent = statusScroll
+
+		local classOrder = if g1Config then g1Config.ClassOrder else { "Taijutsu", "Ninjutsu", "Armamento" }
+		for _, classId in classOrder do
+			local classCfg = if g1Config then g1Config.Classes[classId] else nil
+			if classCfg then
+				local btn = Instance.new("TextButton")
+				btn.Size = UDim2.new(1, 0, 0, 42)
+				btn.BackgroundColor3 = Color3.fromRGB(24, 48, 56)
+				btn.BorderSizePixel = 0
+				btn.Font = Enum.Font.GothamBold
+				btn.Text = classCfg.Name .. "\n" .. classCfg.Passive
+				btn.TextSize = 11
+				btn.TextColor3 = COLORS.ChakraCyan
+				btn.Parent = statusScroll
+				addCorner(btn, 7)
+				table.insert(statusConnections, btn.Activated:Connect(function()
+					sendInventoryAction("ChooseStarterClass", classId)
+				end))
+			end
+		end
+	end
+
+	if level >= 15 and #unlockedElements == 0 then
+		local affinityTitle = Instance.new("TextLabel")
+		affinityTitle.Size = UDim2.new(1, 0, 0, 22)
+		affinityTitle.BackgroundTransparency = 1
+		affinityTitle.Font = Enum.Font.GothamBold
+		affinityTitle.Text = "EXAME DE AFINIDADE ELEMENTAL (1º ELEMENTO)"
+		affinityTitle.TextSize = 11
+		affinityTitle.TextColor3 = COLORS.Gold
+		affinityTitle.TextXAlignment = Enum.TextXAlignment.Left
+		affinityTitle.Parent = statusScroll
+
+		local elementNames = if g1Config then g1Config.ElementOrder else { "Katon", "Suiton", "Raiton", "Futon", "Doton" }
+		for _, elementId in elementNames do
+			local btn = Instance.new("TextButton")
+			btn.Size = UDim2.new(1, 0, 0, 34)
+			btn.BackgroundColor3 = Color3.fromRGB(24, 48, 56)
+			btn.BorderSizePixel = 0
+			btn.Font = Enum.Font.GothamBold
+			btn.Text = "Desbloquear " .. elementId
+			btn.TextSize = 11
+			btn.TextColor3 = COLORS.ChakraCyan
+			btn.Parent = statusScroll
+			addCorner(btn, 6)
+			table.insert(statusConnections, btn.Activated:Connect(function()
+				sendInventoryAction("UnlockElement", elementId)
+			end))
+		end
+	end
+end
+
 -- ============================================================================
 -- PARSING DO CATÁLOGO E SINCRONIZAÇÃO DE ESTADO
 -- ============================================================================
@@ -667,7 +1062,7 @@ local function clearDynamicUi()
 	end
 	table.clear(dynamicConnections)
 
-	for _, container in { slotsScroll, ownedScroll, consPage } do
+	for _, container in { slotsLeftCol, slotsRightCol, ownedScroll, consPage } do
 		for _, child in container:GetChildren() do
 			if not child:IsA("UIListLayout") then
 				child:Destroy()
@@ -676,7 +1071,7 @@ local function clearDynamicUi()
 	end
 end
 
-local function sendInventoryAction(action: string, arg1: any, arg2: any?)
+sendInventoryAction = function(action: string, arg1: any?, arg2: any?)
 	if not inventoryRemote then
 		showNotice("Conectando ao sistema de inventário...", COLORS.Danger)
 		return
@@ -691,64 +1086,89 @@ end
 local function renderInventoryLists()
 	clearDynamicUi()
 
-	-- 1. Renderiza os 6 slots equipáveis
+	-- 1. Renderiza os 6 slots equipáveis em caixinhas ao lado do Preview 3D (3 à esquerda, 3 à direita)
 	for idx, slotDef in EQUIP_SLOTS do
 		local equippedId = equippedBySlot[slotDef.Key]
 		local equippedItem = if equippedId then catalogById[equippedId] else nil
+		local targetParent = if idx <= 3 then slotsLeftCol else slotsRightCol
 
-		local row = Instance.new("Frame")
-		row.Size = UDim2.new(1, -4, 0, 50)
-		row.BackgroundColor3 = COLORS.TrackBg
-		row.BackgroundTransparency = 0.14
-		row.BorderSizePixel = 0
-		row.LayoutOrder = idx
-		row.Parent = slotsScroll
-		addCorner(row, 7)
-		addStroke(row, if equippedId then COLORS.ChakraCyan else COLORS.Stroke, if equippedId then 0.35 else 0.86, 1)
+		local box = Instance.new("Frame")
+		box.Name = "EquipBox_" .. slotDef.Key
+		box.Size = UDim2.new(1, 0, 0, 94)
+		box.BackgroundColor3 = COLORS.TrackBg
+		box.BackgroundTransparency = 0.10
+		box.BorderSizePixel = 0
+		box.LayoutOrder = idx
+		box.Parent = targetParent
+		addCorner(box, 8)
+		addStroke(box, if equippedId then COLORS.ChakraCyan else COLORS.Stroke, if equippedId then 0.25 else 0.82, 1.2)
 
 		local slotLbl = Instance.new("TextLabel")
-		slotLbl.Position = UDim2.fromOffset(10, 6)
-		slotLbl.Size = UDim2.new(1, -92, 0, 15)
+		slotLbl.Position = UDim2.fromOffset(6, 5)
+		slotLbl.Size = UDim2.new(1, -26, 0, 14)
 		slotLbl.BackgroundTransparency = 1
 		slotLbl.Font = Enum.Font.GothamBold
 		slotLbl.Text = string.upper(slotDef.Label)
-		slotLbl.TextSize = 10
+		slotLbl.TextSize = 9
 		slotLbl.TextColor3 = COLORS.Gold
 		slotLbl.TextXAlignment = Enum.TextXAlignment.Left
-		slotLbl.Parent = row
+		slotLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		slotLbl.Parent = box
+
+		local badge = Instance.new("Frame")
+		badge.AnchorPoint = Vector2.new(0.5, 0)
+		badge.Position = UDim2.new(0.5, 0, 0, 22)
+		badge.Size = UDim2.fromOffset(32, 32)
+		badge.BackgroundColor3 = if equippedId then Color3.fromRGB(24, 48, 56) else COLORS.PanelBgBottom
+		badge.BorderSizePixel = 0
+		badge.Parent = box
+		addCorner(badge, 6)
+		addStroke(badge, if equippedId then COLORS.ChakraCyan else COLORS.Stroke, if equippedId then 0.35 else 0.85, 1)
+
+		local badgeTxt = Instance.new("TextLabel")
+		badgeTxt.Size = UDim2.fromScale(1, 1)
+		badgeTxt.BackgroundTransparency = 1
+		badgeTxt.Font = Enum.Font.GothamBlack
+		badgeTxt.Text = if equippedItem then string.upper(string.sub(equippedItem.Name, 1, 2)) else "—"
+		badgeTxt.TextSize = 12
+		badgeTxt.TextColor3 = if equippedId then COLORS.ChakraCyan else COLORS.TextDim
+		badgeTxt.Parent = badge
 
 		local itemLbl = Instance.new("TextLabel")
-		itemLbl.Position = UDim2.fromOffset(10, 22)
-		itemLbl.Size = UDim2.new(1, -92, 0, 20)
+		itemLbl.Position = UDim2.fromOffset(5, 58)
+		itemLbl.Size = UDim2.new(1, -10, 0, 30)
 		itemLbl.BackgroundTransparency = 1
 		itemLbl.Font = Enum.Font.GothamMedium
 		itemLbl.Text = if equippedItem then equippedItem.Name elseif equippedId then equippedId else "Vazio"
-		itemLbl.TextSize = 12
+		itemLbl.TextSize = 10
 		itemLbl.TextColor3 = if equippedId then COLORS.TextPrimary else COLORS.TextDim
-		itemLbl.TextXAlignment = Enum.TextXAlignment.Left
+		itemLbl.TextWrapped = true
 		itemLbl.TextTruncate = Enum.TextTruncate.AtEnd
-		itemLbl.Parent = row
+		itemLbl.Parent = box
 
 		if equippedId and equippedId ~= "" then
 			local unequipBtn = Instance.new("TextButton")
-			unequipBtn.AnchorPoint = Vector2.new(1, 0.5)
-			unequipBtn.Position = UDim2.new(1, -8, 0.5, 0)
-			unequipBtn.Size = UDim2.fromOffset(74, 26)
+			unequipBtn.AnchorPoint = Vector2.new(1, 0)
+			unequipBtn.Position = UDim2.new(1, -4, 0, 4)
+			unequipBtn.Size = UDim2.fromOffset(18, 18)
 			unequipBtn.BackgroundColor3 = COLORS.DangerBg
 			unequipBtn.BorderSizePixel = 0
 			unequipBtn.AutoButtonColor = false
 			unequipBtn.Font = Enum.Font.GothamBold
-			unequipBtn.Text = "Desequipar"
-			unequipBtn.TextSize = 10
+			unequipBtn.Text = "×"
+			unequipBtn.TextSize = 12
 			unequipBtn.TextColor3 = COLORS.Danger
-			unequipBtn.Parent = row
-			addCorner(unequipBtn, 6)
-			addStroke(unequipBtn, COLORS.Danger, 0.45, 1)
+			unequipBtn.Parent = box
+			addCorner(unequipBtn, 4)
 
 			table.insert(dynamicConnections, unequipBtn.Activated:Connect(function()
 				sendInventoryAction("Unequip", slotDef.Key)
 			end))
 		end
+	end
+
+	if isOpen then
+		task.delay(0.15, refreshCharacterPreview)
 	end
 
 	-- 2. Renderiza itens equipáveis possuídos
@@ -788,6 +1208,8 @@ local function renderInventoryLists()
 		for idx, item in ownedEquipList do
 			local slotKey = normalizeSlotKey(item.Slot)
 			local isEquipped = (slotKey ~= "" and equippedBySlot[slotKey] == item.Id)
+			local unmet = requirementsById[item.Id]
+			local hasRequirements = typeof(unmet) == "table" and next(unmet) ~= nil
 			if not isEquipped then
 				for _, eqId in equippedBySlot do
 					if eqId == item.Id then
@@ -827,6 +1249,16 @@ local function renderInventoryLists()
 			subLbl.Text = string.format("[%s] %s", getSlotLabel(slotKey), item.Description)
 			subLbl.TextSize = 11
 			subLbl.TextColor3 = COLORS.TextMuted
+			if hasRequirements then
+				local requirementParts: { string } = {}
+				for key, value in unmet do
+					if typeof(value) == "table" then
+						table.insert(requirementParts, string.format("%s %d/%d", key, value.actual, value.required))
+					end
+				end
+				subLbl.Text = subLbl.Text .. "\nRequer: " .. table.concat(requirementParts, ", ")
+				subLbl.TextColor3 = COLORS.Danger
+			end
 			subLbl.TextXAlignment = Enum.TextXAlignment.Left
 			subLbl.TextYAlignment = Enum.TextYAlignment.Top
 			subLbl.TextWrapped = true
@@ -840,17 +1272,18 @@ local function renderInventoryLists()
 			actionBtn.BorderSizePixel = 0
 			actionBtn.AutoButtonColor = false
 			actionBtn.Font = Enum.Font.GothamBold
-			actionBtn.Text = if isEquipped then "Desequipar" else "Equipar"
+			actionBtn.Text = if isEquipped then "Desequipar" elseif hasRequirements then "Bloqueado" else "Equipar"
 			actionBtn.TextSize = 11
-			actionBtn.TextColor3 = if isEquipped then COLORS.Danger else COLORS.ChakraCyan
+			actionBtn.TextColor3 = if isEquipped then COLORS.Danger elseif hasRequirements then COLORS.Danger else COLORS.ChakraCyan
+			actionBtn.Active = isEquipped or not hasRequirements
 			actionBtn.Parent = card
 			addCorner(actionBtn, 7)
-			addStroke(actionBtn, if isEquipped then COLORS.Danger else COLORS.ChakraCyan, 0.4, 1)
+			addStroke(actionBtn, if isEquipped then COLORS.Danger elseif hasRequirements then COLORS.Danger else COLORS.ChakraCyan, 0.4, 1)
 
 			table.insert(dynamicConnections, actionBtn.Activated:Connect(function()
 				if isEquipped then
 					sendInventoryAction("Unequip", slotKey)
-				else
+				elseif not hasRequirements then
 					sendInventoryAction("Equip", item.Id)
 				end
 			end))
@@ -971,7 +1404,18 @@ local function applyInventorySync(payload: any)
 		end
 	end
 
+	local rawRequirements = payload.requirements or payload.Requirements
+	if typeof(rawRequirements) == "table" then
+		table.clear(requirementsById)
+		for itemId, unmet in rawRequirements do
+			if typeof(itemId) == "string" and typeof(unmet) == "table" then
+				requirementsById[itemId] = unmet
+			end
+		end
+	end
+
 	renderInventoryLists()
+	renderStatusPage()
 end
 
 local applyLoadoutSync: (payload: any) -> ()
@@ -1630,10 +2074,12 @@ local function setActiveTab(tabName: string)
 	local isEquip = (tabName == "Equipables")
 	local isCons = (tabName == "Consumables")
 	local isLoadout = (tabName == "Loadout")
+	local isStatus = (tabName == "Status")
 
 	equipPage.Visible = isEquip
 	consPage.Visible = isCons
 	loadoutPage.Visible = isLoadout
+	statusPage.Visible = isStatus
 
 	equipTabBtn.BackgroundTransparency = if isEquip then 0.12 else 1
 	equipTabBtn.TextColor3 = if isEquip then COLORS.TextPrimary else COLORS.TextMuted
@@ -1646,6 +2092,10 @@ local function setActiveTab(tabName: string)
 	loadoutTabBtn.BackgroundTransparency = if isLoadout then 0.12 else 1
 	loadoutTabBtn.TextColor3 = if isLoadout then COLORS.TextPrimary else COLORS.TextMuted
 	loadoutTabStroke.Transparency = if isLoadout then 0.4 else 1
+
+	statusTabBtn.BackgroundTransparency = if isStatus then 0.12 else 1
+	statusTabBtn.TextColor3 = if isStatus then COLORS.TextPrimary else COLORS.TextMuted
+	statusTabStroke.Transparency = if isStatus then 0.4 else 1
 end
 
 local function setPanelOpen(openState: boolean)
@@ -1668,6 +2118,8 @@ local function setPanelOpen(openState: boolean)
 		tryReadAttributesFallback()
 		renderInventoryLists()
 		renderLoadoutPage()
+		renderStatusPage()
+		refreshCharacterPreview()
 		panel.Position = UDim2.new(0.5, 0, 0.54, 0)
 		panel.Visible = true
 		panelTween = TweenService:Create(
@@ -1714,6 +2166,7 @@ end
 setActiveTab("Equipables")
 renderInventoryLists()
 renderLoadoutPage()
+renderStatusPage()
 
 table.insert(globalConnections, equipTabBtn.Activated:Connect(function()
 	setActiveTab("Equipables")
@@ -1723,6 +2176,10 @@ table.insert(globalConnections, consTabBtn.Activated:Connect(function()
 end))
 table.insert(globalConnections, loadoutTabBtn.Activated:Connect(function()
 	setActiveTab("Loadout")
+end))
+table.insert(globalConnections, statusTabBtn.Activated:Connect(function()
+	setActiveTab("Status")
+	renderStatusPage()
 end))
 table.insert(globalConnections, applyLoadoutBtn.Activated:Connect(function()
 	sendLoadoutAction("SetLoadout", {
@@ -1762,11 +2219,32 @@ end))
 table.insert(globalConnections, localPlayer:GetAttributeChangedSignal("ActiveMenu"):Connect(syncWithActiveMenu))
 table.insert(globalConnections, localPlayer:GetAttributeChangedSignal("InventoryStateJson"):Connect(tryReadAttributesFallback))
 table.insert(globalConnections, localPlayer:GetAttributeChangedSignal("JutsuLoadoutJson"):Connect(tryReadAttributesFallback))
+for _, attrName in { "Level", "ShinobiRank", "StarterClass", "StatPoints", "Ninjutsu", "Taijutsu", "ChakraAttribute", "Agilidade", "Vitalidade", "UnlockedElementsJson", "EquipmentBonusNinjutsu", "EquipmentBonusTaijutsu", "EquipmentBonusChakra", "EquipmentBonusAgilidade", "EquipmentBonusVitalidade" } do
+	table.insert(globalConnections, localPlayer:GetAttributeChangedSignal(attrName):Connect(renderStatusPage))
+end
+for _, masteryName in { "TaijutsuLight", "TaijutsuHeavy", "Shuriken", "Katon", "Suiton", "Raiton", "Futon", "Doton" } do
+	table.insert(globalConnections, localPlayer:GetAttributeChangedSignal("Mastery_" .. masteryName):Connect(renderStatusPage))
+end
 tryReadAttributesFallback()
 syncWithActiveMenu()
 
 table.insert(globalConnections, workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCameraScale))
 bindCameraScale()
+
+task.spawn(function()
+	local shared = ReplicatedStorage:FindFirstChild("Shared") or ReplicatedStorage:WaitForChild("Shared", 12)
+	if not shared or not screenGui.Parent then
+		return
+	end
+	local mod = shared:FindFirstChild("G1Config") or shared:WaitForChild("G1Config", 12)
+	if mod and mod:IsA("ModuleScript") then
+		local ok, cfg = pcall(require, mod)
+		if ok then
+			g1Config = cfg
+			renderStatusPage()
+		end
+	end
+end)
 
 -- Carrega Shared/InventoryConfig de forma assíncrona e segura
 task.spawn(function()

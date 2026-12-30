@@ -12,6 +12,11 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local MovementConfig = require(ReplicatedStorage:WaitForChild("MovementConfig"))
+local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
+local Spring = require(SharedFolder:WaitForChild("Spring"))
+local VfxBudget = require(SharedFolder:WaitForChild("VfxBudget"))
+local fovSpring = Spring.newNumber(MovementConfig.DefaultFOV, 0.92, 6.2)
+local moveShakeSpring = Spring.newVector3(Vector3.zero, 0.6, 15)
 
 local shinobiSound: any = nil
 task.spawn(function()
@@ -72,6 +77,8 @@ local movementVFXRemote: RemoteEvent? = nil
 -- Recursos e toggles
 local stamina = MovementConfig.MaxStamina
 local chakra = MovementConfig.MaxChakra
+local maxStamina = MovementConfig.MaxStamina
+local maxChakra = MovementConfig.MaxChakra
 local isExhausted = false
 local lastStaminaSpendTime = -100
 local lastChakraSpendTime = -100
@@ -262,10 +269,10 @@ local function setHudAttribute(name: string, value: any, force: boolean?)
 			if value == prev then
 				return
 			end
-			if name == "Stamina" and math.abs(value - prev) < 0.05 and value > 0 and value < MovementConfig.MaxStamina then
+			if name == "Stamina" and math.abs(value - prev) < 0.05 and value > 0 and value < maxStamina then
 				return
 			end
-			if name == "Chakra" and math.abs(value - prev) < 0.05 and value > 0 and value < MovementConfig.MaxChakra then
+			if name == "Chakra" and math.abs(value - prev) < 0.05 and value > 0 and value < maxChakra then
 				return
 			end
 			if name == "JumpChargeAlpha" and math.abs(value - prev) < 0.01 and value > 0 and value < 1 then
@@ -279,12 +286,24 @@ local function setHudAttribute(name: string, value: any, force: boolean?)
 	localPlayer:SetAttribute(name, value)
 end
 
+local function refreshResourceMaximums()
+	local staminaAttr = localPlayer:GetAttribute("MaxStaminaRPG")
+	local chakraAttr = localPlayer:GetAttribute("MaxChakraRPG")
+	maxStamina = if typeof(staminaAttr) == "number"
+		then math.max(1, staminaAttr)
+		else MovementConfig.MaxStamina
+	maxChakra = if typeof(chakraAttr) == "number"
+		then math.max(1, chakraAttr)
+		else MovementConfig.MaxChakra
+end
+
 local function syncAllHudAttributes(force: boolean?)
+	refreshResourceMaximums()
 	setHudAttribute("Stamina", stamina, force)
-	setHudAttribute("MaxStamina", MovementConfig.MaxStamina, force)
+	setHudAttribute("MaxStamina", maxStamina, force)
 	setHudAttribute("IsExhausted", isExhausted, force)
 	setHudAttribute("Chakra", chakra, force)
-	setHudAttribute("MaxChakra", MovementConfig.MaxChakra, force)
+	setHudAttribute("MaxChakra", maxChakra, force)
 	setHudAttribute("IsChargingChakra", isChargingChakra, force)
 	setHudAttribute("ChargeChakraStart", chargeStartTime, force)
 	setHudAttribute("IsChargingJump", isChargingJump, force)
@@ -479,26 +498,12 @@ end
 -- Câmera: FOV, Presets (1ª Pessoa + 4 níveis de 3ª Pessoa) e micro-shake
 --------------------------------------------------------------------------------
 
-local function tweenFOV(targetFOV: number, duration: number?)
-	if not camera then
-		camera = workspace.CurrentCamera
-	end
-	if not camera then
-		return
-	end
+local function tweenFOV(targetFOV: number, _duration: number?)
 	if math.abs(currentTargetFOV - targetFOV) < 0.05 then
 		return
 	end
 	currentTargetFOV = targetFOV
-	if currentFOVTween then
-		currentFOVTween:Cancel()
-	end
-	currentFOVTween = TweenService:Create(
-		camera,
-		TweenInfo.new(duration or MovementConfig.FOVTweenTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{ FieldOfView = targetFOV }
-	)
-	currentFOVTween:Play()
+	fovSpring:SetTarget(targetFOV)
 end
 
 local function applyCameraPreset(index: number)
@@ -535,10 +540,15 @@ end
 
 local function addCameraShake(amount: number)
 	shakeIntensity = math.min(0.6, math.max(shakeIntensity, amount))
+	moveShakeSpring:Impulse(Vector3.new(
+		rng:NextNumber(-1, 1) * amount * 13,
+		rng:NextNumber(-1, 1) * amount * 13,
+		0
+	))
 end
 
 --------------------------------------------------------------------------------
--- Efeitos visuais (sem IDs externos quebrados, todos limpos com Debris)
+-- Efeitos visuais (orçados pelo VfxBudget respeitando VfxQuality)
 --------------------------------------------------------------------------------
 
 local function createVfxAnchor(position: Vector3, lifetime: number): Part
@@ -553,7 +563,7 @@ local function createVfxAnchor(position: Vector3, lifetime: number): Part
 	anchor.Size = Vector3.new(0.2, 0.2, 0.2)
 	anchor.Position = position
 	anchor.Parent = localVfxFolder or workspace
-	Debris:AddItem(anchor, lifetime)
+	VfxBudget.Register(anchor, lifetime, 1)
 	return anchor
 end
 
@@ -2331,8 +2341,9 @@ local function onCharacterAdded(character: Model)
 	currentRootPart = rootPart
 	currentFootOffset = computeFootOffset(humanoid, rootPart)
 
-	stamina = MovementConfig.MaxStamina
-	chakra = MovementConfig.MaxChakra
+	refreshResourceMaximums()
+	stamina = maxStamina
+	chakra = maxChakra
 	chakraControlActive = MovementConfig.DefaultChakraControlActive
 	isExhausted = false
 	lastStaminaSpendTime = -100
@@ -2395,6 +2406,7 @@ end
 --------------------------------------------------------------------------------
 
 local function updateResources(dt: number, now: number)
+	refreshResourceMaximums()
 	-- Stamina
 	if isSprinting or isWaterSprinting then
 		stamina = math.max(0, stamina - MovementConfig.StaminaDrainPerSecond * dt)
@@ -2403,9 +2415,9 @@ local function updateResources(dt: number, now: number)
 			isExhausted = true
 			setSprintingFlag(false)
 		end
-	elseif not isDashing and stamina < MovementConfig.MaxStamina then
+	elseif not isDashing and stamina < maxStamina then
 		if (now - lastStaminaSpendTime) >= MovementConfig.StaminaRegenDelay then
-			stamina = math.min(MovementConfig.MaxStamina, stamina + MovementConfig.StaminaRegenPerSecond * dt)
+			stamina = math.min(maxStamina, stamina + MovementConfig.StaminaRegenPerSecond * dt)
 			if isExhausted and stamina >= MovementConfig.MinStaminaToSprint then
 				isExhausted = false
 			end
@@ -2415,7 +2427,7 @@ local function updateResources(dt: number, now: number)
 	-- Chakra
 	if isChargingChakra then
 		if (now - chargeStartTime) >= MovementConfig.ChakraChargeStartDelay then
-			chakra = math.min(MovementConfig.MaxChakra, chakra + MovementConfig.ChakraChargeRate * dt)
+			chakra = math.min(maxChakra, chakra + MovementConfig.ChakraChargeRate * dt)
 		end
 	elseif chakraControlActive then
 		if not isWallRunning and not isWaterWalking then
@@ -2432,9 +2444,9 @@ local function updateResources(dt: number, now: number)
 			setHudAttribute("ChakraControlActive", false, true)
 			setHudAttribute("ChakraControlAutoDisabledAt", now, true)
 		end
-	elseif not isWallRunning and not isWaterWalking and not isDashing and chakra < MovementConfig.MaxChakra then
+	elseif not isWallRunning and not isWaterWalking and not isDashing and chakra < maxChakra then
 		if (now - lastChakraSpendTime) >= MovementConfig.ChakraRegenDelay then
-			chakra = math.min(MovementConfig.MaxChakra, chakra + MovementConfig.ChakraRegenPerSecond * dt)
+			chakra = math.min(maxChakra, chakra + MovementConfig.ChakraRegenPerSecond * dt)
 		end
 	end
 end
@@ -2902,6 +2914,17 @@ local function stepMovement(dt: number)
 		setSprintingFlag(false)
 		humanoid.WalkSpeed = localIsBlocking and getBlockWalkSpeed() or progressiveSpeed
 		tweenFOV(localIsBlocking and MovementConfig.DefaultFOV or progressiveFOV)
+
+		-- Queda mais lenta e suave (hang-time estilo shinobi) sem afetar subida nem movers ativos
+		local airVel = rootPart.AssemblyLinearVelocity
+		if airVel.Y < 4 then
+			local fallScale = MovementConfig.FallGravityScale or 0.44
+			local maxFallSpeed = MovementConfig.MaxFallSpeed or 56
+			local compensation = workspace.Gravity * math.clamp(1 - fallScale, 0, 0.85) * clampedDt
+			local softenedY = math.max(-maxFallSpeed, math.min(airVel.Y + compensation, 4))
+			rootPart.AssemblyLinearVelocity = Vector3.new(airVel.X, softenedY, airVel.Z)
+		end
+
 		movementState = "Airborne"
 		if sprintDustEmitter then
 			sprintDustEmitter.Rate = 0
@@ -2962,8 +2985,61 @@ local function stepMovement(dt: number)
 	syncAllHudAttributes(false)
 end
 
+local isLmbCameraDown = false
+local isLmbCameraDragging = false
+local lmbPressPosition = Vector2.zero
+local lmbPendingDeltaX = 0
+local lmbPendingDeltaY = 0
+local LMB_DRAG_THRESHOLD = 6
+local LMB_CAMERA_SENSITIVITY = 0.0055
+
+local function stopLmbCameraDrag()
+	local wasDragging = isLmbCameraDragging
+	isLmbCameraDown = false
+	isLmbCameraDragging = false
+	lmbPendingDeltaX = 0
+	lmbPendingDeltaY = 0
+	if localPlayer:GetAttribute("IsLmbCameraDragging") == true then
+		localPlayer:SetAttribute("IsLmbCameraDragging", false)
+	end
+	if wasDragging
+		and localPlayer.CameraMode ~= Enum.CameraMode.LockFirstPerson
+		and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+		and UserInputService.MouseBehavior == Enum.MouseBehavior.LockCurrentPosition
+	then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+	end
+end
+
 local function updateVisualsAndCamera(dt: number)
 	local clampedDt = math.min(dt, 0.1)
+
+	-- Controle de câmera arrastando com o Botão Esquerdo do Mouse (LMB) sem acionar a defesa (RMB)
+	if isLmbCameraDragging and not isMenuOpen() and (lmbPendingDeltaX ~= 0 or lmbPendingDeltaY ~= 0) then
+		if not camera then
+			camera = workspace.CurrentCamera
+		end
+		if camera and camera.CameraType == Enum.CameraType.Custom then
+			local focusPos = camera.Focus.Position
+			local offset = camera.CFrame.Position - focusPos
+			local dist = offset.Magnitude
+			if dist > 0.25 then
+				local yaw = math.atan2(-offset.X, -offset.Z) - lmbPendingDeltaX * LMB_CAMERA_SENSITIVITY
+				local horiz = math.sqrt(offset.X * offset.X + offset.Z * offset.Z)
+				local pitch = math.atan2(offset.Y, horiz) + lmbPendingDeltaY * LMB_CAMERA_SENSITIVITY
+				pitch = math.clamp(pitch, math.rad(-75), math.rad(75))
+				local cosPitch = math.cos(pitch)
+				local newOffset = Vector3.new(
+					-math.sin(yaw) * cosPitch * dist,
+					math.sin(pitch) * dist,
+					-math.cos(yaw) * cosPitch * dist
+				)
+				camera.CFrame = CFrame.lookAt(focusPos + newOffset, focusPos)
+			end
+		end
+		lmbPendingDeltaX = 0
+		lmbPendingDeltaY = 0
+	end
 
 	-- Atualiza aura de recarga de chakra local e replicadas (brilho, anel duplo Neon e pulsos subindo)
 	local now = os.clock()
@@ -2983,20 +3059,21 @@ local function updateVisualsAndCamera(dt: number)
 		end
 	end
 
-	-- Micro camera shake sem conflitar com TweenService em Humanoid.CameraOffset
-	if shakeIntensity > 0.004 then
-		if not camera then
-			camera = workspace.CurrentCamera
-		end
-		if camera then
-			local rx = rng:NextNumber(-1, 1) * shakeIntensity
-			local ry = rng:NextNumber(-1, 1) * shakeIntensity
-			camera.CFrame = camera.CFrame * CFrame.new(rx, ry, 0)
-		end
-		shakeIntensity = math.max(0, shakeIntensity - clampedDt * 1.9)
-	else
-		shakeIntensity = 0
+	-- FOV suave via Spring + micro camera shake amortecido
+	if not camera then
+		camera = workspace.CurrentCamera
 	end
+	if camera then
+		local smoothFov = math.clamp(fovSpring:Update(clampedDt), 55, 105)
+		if math.abs(camera.FieldOfView - smoothFov) > 0.02 then
+			camera.FieldOfView = smoothFov
+		end
+		local shakeOff = moveShakeSpring:Update(clampedDt)
+		if shakeOff.Magnitude > 0.002 then
+			camera.CFrame = camera.CFrame * CFrame.new(shakeOff.X, shakeOff.Y, 0)
+		end
+	end
+	shakeIntensity = math.max(0, shakeIntensity - clampedDt * 1.9)
 end
 
 --------------------------------------------------------------------------------
@@ -3005,6 +3082,18 @@ end
 
 UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
 	if gameProcessed or isMenuOpen() then
+		return
+	end
+
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		if localPlayer.CameraMode ~= Enum.CameraMode.LockFirstPerson then
+			isLmbCameraDown = true
+			isLmbCameraDragging = false
+			lmbPressPosition = Vector2.new(input.Position.X, input.Position.Y)
+			lmbPendingDeltaX = 0
+			lmbPendingDeltaY = 0
+			localPlayer:SetAttribute("IsLmbCameraDragging", false)
+		end
 		return
 	end
 
@@ -3037,7 +3126,35 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	end
 end)
 
+UserInputService.InputChanged:Connect(function(input: InputObject)
+	if not isLmbCameraDown or isMenuOpen() then
+		return
+	end
+	if input.UserInputType ~= Enum.UserInputType.MouseMovement then
+		return
+	end
+	if not isLmbCameraDragging then
+		local curPos = Vector2.new(input.Position.X, input.Position.Y)
+		local moved = (curPos - lmbPressPosition).Magnitude
+		if moved >= LMB_DRAG_THRESHOLD or input.Delta.Magnitude >= LMB_DRAG_THRESHOLD then
+			isLmbCameraDragging = true
+			localPlayer:SetAttribute("IsLmbCameraDragging", true)
+			if localPlayer.CameraMode ~= Enum.CameraMode.LockFirstPerson then
+				UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+			end
+			lmbPendingDeltaX += input.Delta.X
+			lmbPendingDeltaY += input.Delta.Y
+		end
+	else
+		lmbPendingDeltaX += input.Delta.X
+		lmbPendingDeltaY += input.Delta.Y
+	end
+end)
+
 UserInputService.InputEnded:Connect(function(input: InputObject)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		stopLmbCameraDrag()
+	end
 	local keys = MovementConfig.Keybinds
 	if input.KeyCode == keys.ChargeChakra then
 		isChargeHeld = false
@@ -3049,6 +3166,7 @@ UserInputService.InputEnded:Connect(function(input: InputObject)
 end)
 
 UserInputService.WindowFocusReleased:Connect(function()
+	stopLmbCameraDrag()
 	continuousMoveTime = 0
 	progressiveSprintAlpha = 0
 	isChargeHeld = false
@@ -3092,7 +3210,7 @@ local function bindResourceSpendEvent()
 			end
 		elseif resourceType == "RestoreStamina" then
 			if typeof(amount) == "number" and amount == amount and amount < math.huge and amount > 0 then
-				stamina = math.min(MovementConfig.MaxStamina, stamina + amount)
+				stamina = math.min(maxStamina, stamina + amount)
 				if isExhausted and stamina >= MovementConfig.MinStaminaToSprint then
 					isExhausted = false
 				end
@@ -3182,12 +3300,12 @@ local function bindUtilityRemotes()
 				local changed = false
 				local addChakra = payload.chakra
 				if typeof(addChakra) == "number" and addChakra == addChakra and addChakra < math.huge and addChakra > 0 then
-					chakra = math.min(MovementConfig.MaxChakra, chakra + addChakra)
+					chakra = math.min(maxChakra, chakra + addChakra)
 					changed = true
 				end
 				local addStamina = payload.stamina
 				if typeof(addStamina) == "number" and addStamina == addStamina and addStamina < math.huge and addStamina > 0 then
-					stamina = math.min(MovementConfig.MaxStamina, stamina + addStamina)
+					stamina = math.min(maxStamina, stamina + addStamina)
 					if isExhausted and stamina >= MovementConfig.MinStaminaToSprint then
 						isExhausted = false
 					end
@@ -3207,8 +3325,9 @@ local function bindUtilityRemotes()
 				if action ~= "RefillClientResources" then
 					return
 				end
-				chakra = MovementConfig.MaxChakra
-				stamina = MovementConfig.MaxStamina
+				refreshResourceMaximums()
+				chakra = maxChakra
+				stamina = maxStamina
 				isExhausted = false
 				dashCooldownEnd = 0
 				syncAllHudAttributes(true)
@@ -3241,6 +3360,17 @@ end
 initWaterRegistry()
 applyCameraPreset(cameraPresetIndex)
 bindResourceSpendEvent()
+
+localPlayer:GetAttributeChangedSignal("MaxStaminaRPG"):Connect(function()
+	refreshResourceMaximums()
+	stamina = math.min(maxStamina, stamina)
+	syncAllHudAttributes(true)
+end)
+localPlayer:GetAttributeChangedSignal("MaxChakraRPG"):Connect(function()
+	refreshResourceMaximums()
+	chakra = math.min(maxChakra, chakra)
+	syncAllHudAttributes(true)
+end)
 syncAllHudAttributes(true)
 task.spawn(bindRemotes)
 task.spawn(bindUtilityRemotes)

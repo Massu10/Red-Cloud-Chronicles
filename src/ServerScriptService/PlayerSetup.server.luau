@@ -4,8 +4,11 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
 
 local MovementConfig = require(ReplicatedStorage:WaitForChild("MovementConfig"))
+local CoreFolder = ServerScriptService:WaitForChild("Core")
+local PlayerDataService = require(CoreFolder:WaitForChild("PlayerDataService"))
 
 -- Garante pasta ReplicatedStorage/Remotes e eventos de movimentação
 local function ensureRemoteEvent(parent: Instance, name: string): RemoteEvent
@@ -179,6 +182,29 @@ local function onCharacterAdded(player: Player, character: Model)
 	humanoid.UseJumpPower = true
 	humanoid.JumpPower = MovementConfig.JumpPower
 
+	task.spawn(function()
+		local profile = PlayerDataService.WaitForProfile(player, 10)
+		if not profile or player.Character ~= character or humanoid.Parent ~= character then
+			return
+		end
+		local stats = profile.RPG.Stats
+		local bonusVit = tonumber(player:GetAttribute("EquipmentBonusVitalidade")) or 0
+		local bonusAgi = tonumber(player:GetAttribute("EquipmentBonusAgilidade")) or 0
+		local bonusCha = tonumber(player:GetAttribute("EquipmentBonusChakra")) or 0
+		local maxHealth = 100 + (stats.Vitalidade + bonusVit) * 8
+		local maxStamina = 100 + (stats.Agilidade + bonusAgi) * 3
+		local maxChakra = 100 + (stats.Chakra + bonusCha) * 5
+		humanoid.MaxHealth = maxHealth
+		humanoid.Health = maxHealth
+		player:SetAttribute("MaxHealth", maxHealth)
+		player:SetAttribute("MaxStamina", maxStamina)
+		player:SetAttribute("MaxStaminaRPG", maxStamina)
+		player:SetAttribute("Stamina", maxStamina)
+		player:SetAttribute("MaxChakra", maxChakra)
+		player:SetAttribute("MaxChakraRPG", maxChakra)
+		player:SetAttribute("Chakra", maxChakra)
+	end)
+
 	broadcastToOthers(player, "ChargeChakra", false)
 
 	local diedConn: RBXScriptConnection? = nil
@@ -332,6 +358,30 @@ end)
 
 Players.PlayerAdded:Connect(onPlayerAdded)
 Players.PlayerRemoving:Connect(onPlayerRemoving)
+
+PlayerDataService.OnProfileLoaded(function(player: Player, profile: any)
+	local stats = profile.RPG.Stats
+	local bonusVit = tonumber(player:GetAttribute("EquipmentBonusVitalidade")) or 0
+	local bonusCha = tonumber(player:GetAttribute("EquipmentBonusChakra")) or 0
+	local bonusAgi = tonumber(player:GetAttribute("EquipmentBonusAgilidade")) or 0
+	local maxHealth = 100 + (stats.Vitalidade + bonusVit) * 8
+	local maxChakra = 100 + (stats.Chakra + bonusCha) * 5
+	local maxStamina = 100 + (stats.Agilidade + bonusAgi) * 3
+	player:SetAttribute("MaxHealthRPG", maxHealth)
+	player:SetAttribute("MaxChakraRPG", maxChakra)
+	player:SetAttribute("MaxStaminaRPG", maxStamina)
+	player:SetAttribute("MaxHealth", maxHealth)
+	player:SetAttribute("MaxStamina", maxStamina)
+	player:SetAttribute("MaxChakra", maxChakra)
+	player:SetAttribute("Stamina", math.min(maxStamina, tonumber(player:GetAttribute("Stamina")) or maxStamina))
+	player:SetAttribute("Chakra", math.min(maxChakra, tonumber(player:GetAttribute("Chakra")) or maxChakra))
+	local character = player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	if humanoid then
+		humanoid.MaxHealth = maxHealth
+		humanoid.Health = math.min(humanoid.Health + 0, maxHealth)
+	end
+end)
 
 for _, player in Players:GetPlayers() do
 	onPlayerAdded(player)

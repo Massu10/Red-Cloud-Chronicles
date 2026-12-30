@@ -25,6 +25,7 @@ export type AnimationState = {
 	chargeChakraStart: number?,
 	isAttacking: boolean?,
 	activeAttackHitIndex: number?,
+	activeAttackMode: string?,
 	activeAttackStart: number?,
 	activeAttackDuration: number?,
 	isHeavyCharging: boolean?,
@@ -1020,7 +1021,7 @@ function AnimationStateMachine:Update(dt: number, state: AnimationState)
 	end
 end
 
-function AnimationStateMachine:_applyComboPose(joints: JointSet, hitIndex: number, t: number)
+function AnimationStateMachine:_applyComboPose(joints: JointSet, hitIndex: number, t: number, attackMode: string?)
 	local torso = joints.waist or joints.root
 	local rootEntry = joints.root
 	local neck = joints.neck
@@ -1033,14 +1034,197 @@ function AnimationStateMachine:_applyComboPose(joints: JointSet, hitIndex: numbe
 	local rKnee = joints.rightKnee
 	local lKnee = joints.leftKnee
 
-	if hitIndex == 1 then
-		-- Hit 1: Jab direito agil e limpo com leve avanco de tronco e guarda esquerda
+	-- Ataque Carregado (HeavyRelease): impacto devastador com arranque profundo e giro completo de tronco
+	if attackMode == "HeavyRelease" then
 		local wind = 0
 		local strike = 0
-		if t < 0.15 then
-			wind = easeInOutQuad(t / 0.15)
-		elseif t < 0.44 then
-			local k = easeOutCubic((t - 0.15) / 0.29)
+		local recoil = 0
+		if t < 0.14 then
+			wind = easeInOutQuad(t / 0.14)
+		elseif t < 0.36 then
+			local k = easeOutCubic((t - 0.14) / 0.22)
+			wind = 1 - k
+			strike = k
+		elseif t < 0.68 then
+			strike = 1
+			recoil = math.sin(((t - 0.36) / 0.32) * math.pi) * 0.14
+		else
+			strike = 1 - easeInOutQuad((t - 0.68) / 0.32)
+		end
+
+		local alpha = math.min(1, wind + strike)
+		local yaw = math.rad(-44 * wind + (66 + 8 * recoil) * strike)
+		local pitch = math.rad(14 * wind - (28 + 6 * recoil) * strike)
+		local roll = math.rad(-8 * wind - 10 * strike)
+		local rootOffset = Vector3.new(0, -0.34 * wind - 0.22 * strike, 0.26 * wind - (0.52 + 0.08 * recoil) * strike)
+
+		applyTransform(torso, CFrame.Angles(pitch, yaw, roll), alpha, if joints.waist then nil else rootOffset)
+		if joints.waist then
+			composeTransform(rootEntry, CFrame.Angles(math.rad(-8 * strike), math.rad(14 * strike), 0), alpha, rootOffset)
+		end
+		applyTransform(neck, CFrame.Angles(-pitch * 0.7, -yaw * 0.82, -roll * 0.4), alpha)
+		-- Punho direito dispara em linha explosiva com rotacao de ombro
+		applyTransform(
+			rShoulder,
+			lerpRot(
+				CFrame.Angles(math.rad(-48), math.rad(-32), math.rad(28)),
+				CFrame.Angles(0, math.rad(24), 0) * CFrame.Angles(math.rad(106), 0, math.rad(-8)),
+				strike
+			),
+			alpha
+		)
+		applyTransform(rElbow, CFrame.Angles(math.rad(108 * wind + 6 * strike), 0, 0), alpha)
+		-- Braco esquerdo puxa para tras em contra-torque
+		applyTransform(
+			lShoulder,
+			lerpRot(
+				CFrame.Angles(math.rad(72), math.rad(-22), math.rad(-10)),
+				CFrame.Angles(math.rad(-54), math.rad(18), math.rad(-26)),
+				strike
+			),
+			alpha
+		)
+		applyTransform(lElbow, CFrame.Angles(math.rad(34 * wind + 82 * strike), 0, 0), alpha)
+		-- Base marcial profunda com perna esquerda cravada a frente e direita estendida atras
+		applyTransform(lHip, CFrame.Angles(math.rad(26 * wind + 44 * strike), 0, math.rad(-8 * alpha)), alpha)
+		applyTransform(rHip, CFrame.Angles(math.rad(-24 * wind - 40 * strike), 0, math.rad(8 * alpha)), alpha)
+		applyTransform(lKnee, CFrame.Angles(math.rad(-34 * wind - 46 * strike), 0, 0), alpha)
+		applyTransform(rKnee, CFrame.Angles(math.rad(-28 * wind - 14 * strike), 0, 0), alpha)
+		return
+	end
+
+	-- Taijutsu Pesado (Slot 2 / Heavy): golpes de alto peso e chutes marciais
+	if attackMode == "Heavy" then
+		if hitIndex == 1 or hitIndex == 2 then
+			-- Heavy 1: Chute Frontal Poderoso (Mae Geri) com projecao de quadril e contra-balanco
+			local chamber = 0
+			local kick = 0
+			if t < 0.22 then
+				chamber = easeInOutQuad(t / 0.22)
+			elseif t < 0.48 then
+				local k = easeOutCubic((t - 0.22) / 0.26)
+				chamber = 1 - k
+				kick = k
+			elseif t < 0.68 then
+				kick = 1
+			else
+				kick = 1 - easeInOutQuad((t - 0.68) / 0.32)
+			end
+
+			local alpha = math.min(1, chamber + kick)
+			local rootOffset = Vector3.new(0, -0.10 * chamber + 0.08 * kick, -0.26 * kick)
+			local leanBack = math.rad(18 * kick - 8 * chamber)
+			local yaw = math.rad(-20 * chamber + 18 * kick)
+
+			applyTransform(rootEntry, CFrame.Angles(leanBack, yaw, math.rad(-8 * kick)), alpha, rootOffset)
+			if joints.waist then
+				applyTransform(joints.waist, CFrame.Angles(math.rad(12 * kick), math.rad(10 * kick), 0), alpha)
+			end
+			applyTransform(neck, CFrame.Angles(math.rad(-14 * kick), -yaw * 0.75, 0), alpha)
+			applyTransform(
+				rHip,
+				lerpRot(
+					CFrame.Angles(math.rad(88), 0, math.rad(8)),
+					CFrame.Angles(math.rad(104), math.rad(-10), math.rad(10)),
+					kick
+				),
+				alpha
+			)
+			applyTransform(rKnee, CFrame.Angles(math.rad(-102 * chamber - 6 * kick), 0, 0), alpha)
+			applyTransform(lHip, CFrame.Angles(math.rad(-18 * alpha), 0, math.rad(-6 * alpha)), alpha)
+			applyTransform(lKnee, CFrame.Angles(math.rad(-18 * alpha), 0, 0), alpha)
+			applyTransform(rShoulder, CFrame.Angles(math.rad(-32 * kick + 38 * chamber), 0, math.rad(28 * alpha)), alpha)
+			applyTransform(lShoulder, CFrame.Angles(math.rad(68 * alpha), math.rad(-24 * alpha), math.rad(-14 * alpha)), alpha)
+			applyTransform(rElbow, CFrame.Angles(math.rad(88 * alpha), 0, 0), alpha)
+			applyTransform(lElbow, CFrame.Angles(math.rad(96 * alpha), 0, 0), alpha)
+			return
+		elseif hitIndex == 3 then
+			-- Heavy 2: Chute Giratorio Alto (Konoha Senpuu Pesado) com giro de 360 graus
+			local spinProgress = easeInOutQuad(math.clamp(t / 0.76, 0, 1))
+			local kickPeak = math.sin(math.clamp((t - 0.10) / 0.62, 0, 1) * math.pi)
+			local alpha = if t < 0.76 then math.min(1, t / 0.12) else (1 - easeInOutQuad((t - 0.76) / 0.24))
+			local spinYaw = -math.rad(360) * spinProgress
+			local rootOffset = Vector3.new(0, 0.28 * kickPeak, -0.34 * math.sin(spinProgress * math.pi))
+
+			applyTransform(
+				rootEntry,
+				CFrame.Angles(math.rad(-18 * kickPeak), spinYaw, math.rad(24 * kickPeak)),
+				alpha,
+				rootOffset
+			)
+			if joints.waist then
+				applyTransform(joints.waist, CFrame.Angles(math.rad(10 * kickPeak), math.rad(-22 * kickPeak), math.rad(10 * kickPeak)), alpha)
+			end
+			applyTransform(neck, CFrame.Angles(0, math.rad(22 * kickPeak), 0), alpha)
+			applyTransform(rHip, CFrame.Angles(math.rad(102 * kickPeak), math.rad(-18 * kickPeak), math.rad(34 * kickPeak)), alpha)
+			applyTransform(rKnee, CFrame.Angles(math.rad(-14 * kickPeak), 0, 0), alpha)
+			applyTransform(lHip, CFrame.Angles(math.rad(-22 * kickPeak), 0, math.rad(-12 * kickPeak)), alpha)
+			applyTransform(lKnee, CFrame.Angles(math.rad(-28 * kickPeak), 0, 0), alpha)
+			applyTransform(rShoulder, CFrame.Angles(math.rad(48 * alpha), math.rad(20 * alpha), math.rad(32 * alpha)), alpha)
+			applyTransform(lShoulder, CFrame.Angles(math.rad(54 * alpha), math.rad(-24 * alpha), math.rad(-28 * alpha)), alpha)
+			applyTransform(rElbow, CFrame.Angles(math.rad(88 * alpha), 0, 0), alpha)
+			applyTransform(lElbow, CFrame.Angles(math.rad(92 * alpha), 0, 0), alpha)
+			return
+		else
+			-- Heavy 3 (Finisher Pesado): Chute Machadada / Esmagamento Descendente (Kakato Otoshi)
+			local rise = 0
+			local slam = 0
+			if t < 0.30 then
+				rise = easeOutCubic(t / 0.30)
+			elseif t < 0.56 then
+				local k = easeOutCubic((t - 0.30) / 0.26)
+				rise = 1 - k
+				slam = k
+			elseif t < 0.74 then
+				slam = 1
+			else
+				slam = 1 - easeInOutQuad((t - 0.74) / 0.26)
+			end
+
+			local alpha = math.min(1, rise + slam)
+			local rootOffset = Vector3.new(0, 0.32 * rise - 0.28 * slam, -0.14 * rise - 0.42 * slam)
+			applyTransform(rootEntry, CFrame.Angles(math.rad(16 * rise - 26 * slam), math.rad(-16 * rise + 12 * slam), 0), alpha, rootOffset)
+			if joints.waist then
+				applyTransform(joints.waist, CFrame.Angles(math.rad(12 * rise - 18 * slam), 0, 0), alpha)
+			end
+			applyTransform(neck, CFrame.Angles(math.rad(-10 * rise + 20 * slam), 0, 0), alpha)
+			applyTransform(
+				rHip,
+				lerpRot(
+					CFrame.Angles(math.rad(128), 0, math.rad(12)),
+					CFrame.Angles(math.rad(36), 0, math.rad(6)),
+					slam
+				),
+				alpha
+			)
+			applyTransform(rKnee, CFrame.Angles(math.rad(-16 * rise - 24 * slam), 0, 0), alpha)
+			applyTransform(lHip, CFrame.Angles(math.rad(-14 * rise - 32 * slam), 0, 0), alpha)
+			applyTransform(lKnee, CFrame.Angles(math.rad(-18 * rise - 38 * slam), 0, 0), alpha)
+			applyTransform(
+				rShoulder,
+				lerpRot(CFrame.Angles(math.rad(122), 0, math.rad(24)), CFrame.Angles(math.rad(-34), 0, math.rad(22)), slam),
+				alpha
+			)
+			applyTransform(
+				lShoulder,
+				lerpRot(CFrame.Angles(math.rad(96), 0, math.rad(-22)), CFrame.Angles(math.rad(-28), 0, math.rad(-20)), slam),
+				alpha
+			)
+			applyTransform(rElbow, CFrame.Angles(math.rad(38 * alpha), 0, 0), alpha)
+			applyTransform(lElbow, CFrame.Angles(math.rad(46 * alpha), 0, 0), alpha)
+			return
+		end
+	end
+
+	-- Taijutsu Leve (Slot 1 / Light): combo fluido de 4 golpes marciais estilo Konoha
+	if hitIndex == 1 then
+		-- Hit 1: Jab direito relampago com passo marcial e guarda esquerda alta
+		local wind = 0
+		local strike = 0
+		if t < 0.14 then
+			wind = easeInOutQuad(t / 0.14)
+		elseif t < 0.42 then
+			local k = easeOutCubic((t - 0.14) / 0.28)
 			wind = 1 - k
 			strike = k
 		elseif t < 0.58 then
@@ -1050,133 +1234,123 @@ function AnimationStateMachine:_applyComboPose(joints: JointSet, hitIndex: numbe
 		end
 
 		local alpha = math.min(1, wind + strike)
-		local yaw = math.rad(-14 * wind + 28 * strike)
-		local pitch = math.rad(4 * wind - 14 * strike)
-		local rootOffset = Vector3.new(0, -0.04 * wind, -0.18 * strike)
+		local yaw = math.rad(-24 * wind + 44 * strike)
+		local pitch = math.rad(6 * wind - 18 * strike)
+		local rootOffset = Vector3.new(0, -0.10 * wind - 0.12 * strike, 0.08 * wind - 0.30 * strike)
 
-		applyTransform(torso, CFrame.Angles(pitch, yaw, math.rad(-3 * strike)), alpha, if joints.waist then nil else rootOffset)
+		applyTransform(torso, CFrame.Angles(pitch, yaw, math.rad(-6 * strike)), alpha, if joints.waist then nil else rootOffset)
 		if joints.waist then
-			composeTransform(rootEntry, IDENTITY, alpha, rootOffset)
+			composeTransform(rootEntry, CFrame.Angles(0, math.rad(10 * strike), 0), alpha, rootOffset)
 		end
-		applyTransform(neck, CFrame.Angles(-pitch * 0.65, -yaw * 0.78, 0), alpha)
+		applyTransform(neck, CFrame.Angles(-pitch * 0.7, -yaw * 0.82, 0), alpha)
 		applyTransform(
 			rShoulder,
 			lerpRot(
-				CFrame.Angles(math.rad(22 * wind), math.rad(-12 * wind), math.rad(10 * wind)),
-				CFrame.Angles(0, math.rad(16), 0) * CFrame.Angles(math.rad(92), 0, 0),
+				CFrame.Angles(math.rad(-22), math.rad(-22), math.rad(18)),
+				CFrame.Angles(0, math.rad(22), 0) * CFrame.Angles(math.rad(98), 0, math.rad(-6)),
 				strike
 			),
 			alpha
 		)
 		applyTransform(
 			lShoulder,
-			CFrame.Angles(0, math.rad(-28), 0) * CFrame.Angles(math.rad(62), 0, math.rad(10)),
+			CFrame.Angles(0, math.rad(-34), 0) * CFrame.Angles(math.rad(68), 0, math.rad(12)),
 			alpha
 		)
-		applyTransform(rElbow, CFrame.Angles(math.rad(96 * wind + 10 * strike), 0, 0), alpha)
-		applyTransform(lElbow, CFrame.Angles(math.rad(102), 0, 0), alpha)
-		applyTransform(rHip, CFrame.Angles(math.rad(-12 * wind + 14 * strike), 0, 0), alpha)
-		applyTransform(lHip, CFrame.Angles(math.rad(10 * wind - 14 * strike), 0, 0), alpha)
+		applyTransform(rElbow, CFrame.Angles(math.rad(106 * wind + 6 * strike), 0, 0), alpha)
+		applyTransform(lElbow, CFrame.Angles(math.rad(110), 0, 0), alpha)
+		applyTransform(lHip, CFrame.Angles(math.rad(14 * wind + 28 * strike), 0, math.rad(-6 * alpha)), alpha)
+		applyTransform(rHip, CFrame.Angles(math.rad(-16 * wind - 26 * strike), 0, math.rad(6 * alpha)), alpha)
+		applyTransform(lKnee, CFrame.Angles(math.rad(-16 * wind - 28 * strike), 0, 0), alpha)
+		applyTransform(rKnee, CFrame.Angles(math.rad(-18 * wind - 14 * strike), 0, 0), alpha)
 	elseif hitIndex == 2 then
-		-- Hit 2: Cruzado esquerdo firme com rotacao natural de quadril/ombro
+		-- Hit 2: Cruzado/Gancho esquerdo amplo com torcao explosiva de quadril
 		local wind = 0
 		local strike = 0
-		if t < 0.18 then
-			wind = easeInOutQuad(t / 0.18)
-		elseif t < 0.50 then
-			local k = easeOutCubic((t - 0.18) / 0.32)
+		if t < 0.16 then
+			wind = easeInOutQuad(t / 0.16)
+		elseif t < 0.46 then
+			local k = easeOutCubic((t - 0.16) / 0.30)
 			wind = 1 - k
 			strike = k
-		elseif t < 0.64 then
+		elseif t < 0.62 then
 			strike = 1
 		else
-			strike = 1 - easeInOutQuad((t - 0.64) / 0.36)
+			strike = 1 - easeInOutQuad((t - 0.62) / 0.38)
 		end
 
 		local alpha = math.min(1, wind + strike)
-		local yaw = math.rad(20 * wind - 34 * strike)
-		local pitch = math.rad(5 * wind - 16 * strike)
-		local rootOffset = Vector3.new(0, -0.05 * wind, -0.22 * strike)
+		local yaw = math.rad(30 * wind - 52 * strike)
+		local pitch = math.rad(8 * wind - 20 * strike)
+		local rootOffset = Vector3.new(0, -0.12 * wind - 0.14 * strike, 0.08 * wind - 0.34 * strike)
 
-		applyTransform(torso, CFrame.Angles(pitch, yaw, math.rad(5 * strike)), alpha, if joints.waist then nil else rootOffset)
+		applyTransform(torso, CFrame.Angles(pitch, yaw, math.rad(8 * strike)), alpha, if joints.waist then nil else rootOffset)
 		if joints.waist then
-			composeTransform(rootEntry, CFrame.Angles(0, math.rad(-10 * strike), 0), alpha, rootOffset)
+			composeTransform(rootEntry, CFrame.Angles(0, math.rad(-14 * strike), 0), alpha, rootOffset)
 		end
-		applyTransform(neck, CFrame.Angles(-pitch * 0.65, -yaw * 0.78, 0), alpha)
+		applyTransform(neck, CFrame.Angles(-pitch * 0.7, -yaw * 0.82, 0), alpha)
 		applyTransform(
 			lShoulder,
 			lerpRot(
-				CFrame.Angles(math.rad(-18 * wind), math.rad(14 * wind), math.rad(-16 * wind)),
-				CFrame.Angles(0, math.rad(-32), 0) * CFrame.Angles(math.rad(92), 0, math.rad(-12)),
+				CFrame.Angles(math.rad(-26), math.rad(24), math.rad(-26)),
+				CFrame.Angles(0, math.rad(-44), 0) * CFrame.Angles(math.rad(96), 0, math.rad(-16)),
 				strike
 			),
 			alpha
 		)
 		applyTransform(
 			rShoulder,
-			CFrame.Angles(0, math.rad(28), 0) * CFrame.Angles(math.rad(60), 0, math.rad(-10)),
+			lerpRot(
+				CFrame.Angles(math.rad(68), math.rad(26), math.rad(-8)),
+				CFrame.Angles(math.rad(-24), math.rad(18), math.rad(16)),
+				strike
+			),
 			alpha
 		)
-		applyTransform(lElbow, CFrame.Angles(math.rad(88 * wind + 26 * strike), 0, 0), alpha)
-		applyTransform(rElbow, CFrame.Angles(math.rad(100), 0, 0), alpha)
-		applyTransform(lHip, CFrame.Angles(math.rad(-12 * wind + 16 * strike), 0, 0), alpha)
-		applyTransform(rHip, CFrame.Angles(math.rad(12 * wind - 16 * strike), 0, 0), alpha)
+		applyTransform(lElbow, CFrame.Angles(math.rad(96 * wind + 38 * strike), 0, 0), alpha)
+		applyTransform(rElbow, CFrame.Angles(math.rad(98), 0, 0), alpha)
+		applyTransform(rHip, CFrame.Angles(math.rad(14 * wind + 30 * strike), 0, math.rad(6 * alpha)), alpha)
+		applyTransform(lHip, CFrame.Angles(math.rad(-16 * wind - 28 * strike), 0, math.rad(-6 * alpha)), alpha)
+		applyTransform(rKnee, CFrame.Angles(math.rad(-16 * wind - 30 * strike), 0, 0), alpha)
+		applyTransform(lKnee, CFrame.Angles(math.rad(-18 * wind - 14 * strike), 0, 0), alpha)
 	elseif hitIndex == 3 then
-		-- Hit 3: Chute alto lateral/frontal limpo sem giro descontrolado
-		local chamber = 0
-		local kick = 0
-		if t < 0.22 then
-			chamber = easeInOutQuad(t / 0.22)
-		elseif t < 0.48 then
-			local k = easeOutCubic((t - 0.22) / 0.26)
-			chamber = 1 - k
-			kick = k
-		elseif t < 0.66 then
-			kick = 1
-		else
-			local ret = easeInOutQuad((t - 0.66) / 0.34)
-			kick = 1 - ret
-		end
-
-		local alpha = math.min(1, chamber + kick)
-		local rootYaw = math.rad(-26 * alpha)
-		local rootTilt = math.rad(-10 * kick)
-		local rootOffset = Vector3.new(0, 0.08 * kick, -0.10 * kick)
+		-- Hit 3: Chute Giratorio Konoha Senpuu (giro fluido de 360 graus com perna estendida)
+		local spinProgress = easeInOutQuad(math.clamp(t / 0.74, 0, 1))
+		local kickPeak = math.sin(math.clamp((t - 0.08) / 0.62, 0, 1) * math.pi)
+		local alpha = if t < 0.74 then math.min(1, t / 0.10) else (1 - easeInOutQuad((t - 0.74) / 0.26))
+		local spinYaw = -math.rad(360) * spinProgress
+		local rootOffset = Vector3.new(0, 0.22 * kickPeak, -0.26 * math.sin(spinProgress * math.pi))
 
 		applyTransform(
 			rootEntry,
-			CFrame.Angles(math.rad(10 * kick), rootYaw, rootTilt),
+			CFrame.Angles(math.rad(-14 * kickPeak), spinYaw, math.rad(20 * kickPeak)),
 			alpha,
 			rootOffset
 		)
 		if joints.waist then
-			applyTransform(joints.waist, CFrame.Angles(math.rad(8 * kick), math.rad(-8 * kick), math.rad(-6 * kick)), alpha)
+			applyTransform(joints.waist, CFrame.Angles(math.rad(8 * kickPeak), math.rad(-18 * kickPeak), math.rad(8 * kickPeak)), alpha)
 		end
-		applyTransform(neck, CFrame.Angles(math.rad(-8 * kick), -rootYaw * 0.85, 0), alpha)
+		applyTransform(neck, CFrame.Angles(0, math.rad(18 * kickPeak), 0), alpha)
 		applyTransform(
 			rHip,
-			lerpRot(
-				CFrame.Angles(math.rad(72 * chamber), math.rad(-10 * chamber), math.rad(8 * chamber)),
-				CFrame.Angles(0, math.rad(-16), 0) * CFrame.Angles(math.rad(96), 0, math.rad(14)),
-				kick
-			),
+			CFrame.Angles(math.rad(96 * kickPeak), math.rad(-18 * kickPeak), math.rad(28 * kickPeak)),
 			alpha
 		)
-		applyTransform(lHip, CFrame.Angles(math.rad(-16 * alpha), 0, math.rad(-8 * alpha)), alpha)
-		applyTransform(rKnee, CFrame.Angles(math.rad(-84 * chamber - 8 * kick), 0, 0), alpha)
-		applyTransform(lKnee, CFrame.Angles(math.rad(-18 * alpha), 0, 0), alpha)
-		applyTransform(rShoulder, CFrame.Angles(math.rad(44), 0, math.rad(22)), alpha)
-		applyTransform(lShoulder, CFrame.Angles(math.rad(56), 0, math.rad(-20)), alpha)
-		applyTransform(rElbow, CFrame.Angles(math.rad(84), 0, 0), alpha)
-		applyTransform(lElbow, CFrame.Angles(math.rad(82), 0, 0), alpha)
+		applyTransform(rKnee, CFrame.Angles(math.rad(-12 * kickPeak), 0, 0), alpha)
+		applyTransform(lHip, CFrame.Angles(math.rad(-18 * kickPeak), 0, math.rad(-10 * kickPeak)), alpha)
+		applyTransform(lKnee, CFrame.Angles(math.rad(-22 * kickPeak), 0, 0), alpha)
+		applyTransform(rShoulder, CFrame.Angles(math.rad(46 * alpha), math.rad(18 * alpha), math.rad(28 * alpha)), alpha)
+		applyTransform(lShoulder, CFrame.Angles(math.rad(56 * alpha), math.rad(-22 * alpha), math.rad(-24 * alpha)), alpha)
+		applyTransform(rElbow, CFrame.Angles(math.rad(86 * alpha), 0, 0), alpha)
+		applyTransform(lElbow, CFrame.Angles(math.rad(88 * alpha), 0, 0), alpha)
 	else
-		-- Hit 4: Golpe pesado de impacto com avanco firme e follow-through limpo
+		-- Hit 4 (Finisher Leve): Gancho Ascendente / Palmada Explosiva com salto curto e extensao total
 		local wind = 0
 		local strike = 0
-		if t < 0.22 then
-			wind = easeInOutQuad(t / 0.22)
+		if t < 0.20 then
+			wind = easeInOutQuad(t / 0.20)
 		elseif t < 0.44 then
-			local k = easeOutCubic((t - 0.22) / 0.22)
+			local k = easeOutCubic((t - 0.20) / 0.24)
 			wind = 1 - k
 			strike = k
 		elseif t < 0.70 then
@@ -1186,110 +1360,136 @@ function AnimationStateMachine:_applyComboPose(joints: JointSet, hitIndex: numbe
 		end
 
 		local alpha = math.min(1, wind + strike)
-		local rootOffset = Vector3.new(0, -0.22 * wind - 0.08 * strike, 0.16 * wind - 0.36 * strike)
-		local torsoRot = CFrame.Angles(math.rad(10 * wind - 24 * strike), math.rad(-16 * wind + 20 * strike), 0)
+		local rootOffset = Vector3.new(0, -0.34 * wind + 0.16 * strike, 0.20 * wind - 0.46 * strike)
+		local yaw = math.rad(-36 * wind + 46 * strike)
+		local pitch = math.rad(18 * wind - 22 * strike)
 
-		applyTransform(torso, torsoRot, alpha, if joints.waist then nil else rootOffset)
+		applyTransform(torso, CFrame.Angles(pitch, yaw, math.rad(-10 * strike)), alpha, if joints.waist then nil else rootOffset)
 		if joints.waist then
-			composeTransform(rootEntry, IDENTITY, alpha, rootOffset)
+			composeTransform(rootEntry, CFrame.Angles(math.rad(-6 * strike), math.rad(12 * strike), 0), alpha, rootOffset)
 		end
-		applyTransform(neck, CFrame.Angles(math.rad(-8 * wind + 18 * strike), math.rad(12 * wind - 16 * strike), 0), alpha)
+		applyTransform(neck, CFrame.Angles(-pitch * 0.65, -yaw * 0.8, 0), alpha)
+		-- Braco direito varre de baixo para cima em gancho ascendente
 		applyTransform(
 			rShoulder,
 			lerpRot(
-				CFrame.Angles(math.rad(-46 * wind), math.rad(-16 * wind), math.rad(18 * wind)),
-				CFrame.Angles(0, math.rad(14), 0) * CFrame.Angles(math.rad(102), 0, 0),
+				CFrame.Angles(math.rad(-52), math.rad(-26), math.rad(22)),
+				CFrame.Angles(0, math.rad(24), 0) * CFrame.Angles(math.rad(124), 0, math.rad(-10)),
 				strike
 			),
 			alpha
 		)
+		applyTransform(rElbow, CFrame.Angles(math.rad(96 * wind + 26 * strike), 0, 0), alpha)
+		-- Braco esquerdo acompanha em contra-peso para tras
 		applyTransform(
 			lShoulder,
 			lerpRot(
-				CFrame.Angles(math.rad(-32 * wind), math.rad(14 * wind), math.rad(-14 * wind)),
-				CFrame.Angles(0, math.rad(-14), 0) * CFrame.Angles(math.rad(96), 0, 0),
+				CFrame.Angles(math.rad(62), math.rad(-22), math.rad(-12)),
+				CFrame.Angles(math.rad(-44), math.rad(18), math.rad(-22)),
 				strike
 			),
 			alpha
 		)
-		applyTransform(rElbow, CFrame.Angles(math.rad(68 * wind + 10 * strike), 0, 0), alpha)
-		applyTransform(lElbow, CFrame.Angles(math.rad(62 * wind + 14 * strike), 0, 0), alpha)
-		applyTransform(rHip, CFrame.Angles(math.rad(-18 * wind + 46 * strike), 0, 0), alpha)
-		applyTransform(lHip, CFrame.Angles(math.rad(16 * wind - 34 * strike), 0, 0), alpha)
-		applyTransform(rKnee, CFrame.Angles(math.rad(-32 * wind - 32 * strike), 0, 0), alpha)
-		applyTransform(lKnee, CFrame.Angles(math.rad(-22 * wind - 12 * strike), 0, 0), alpha)
+		applyTransform(lElbow, CFrame.Angles(math.rad(62 * wind + 74 * strike), 0, 0), alpha)
+		applyTransform(rHip, CFrame.Angles(math.rad(-24 * wind + 48 * strike), 0, math.rad(6 * alpha)), alpha)
+		applyTransform(lHip, CFrame.Angles(math.rad(22 * wind - 38 * strike), 0, math.rad(-6 * alpha)), alpha)
+		applyTransform(rKnee, CFrame.Angles(math.rad(-38 * wind - 36 * strike), 0, 0), alpha)
+		applyTransform(lKnee, CFrame.Angles(math.rad(-30 * wind - 16 * strike), 0, 0), alpha)
 	end
 end
 
 function AnimationStateMachine:_applyHeavyChargePose(joints: JointSet, alpha: number)
 	local torso = joints.waist or joints.root
-	local tension = if alpha > 0.5 then math.sin(self._now * 48) * 0.024 * alpha else 0
-	local rootOffset = Vector3.new(tension, -0.22 * alpha, 0.1 * alpha)
-	local yaw = math.rad(-34 * alpha)
-	local pitch = math.rad(-16 * alpha)
+	local charge = math.clamp(alpha, 0, 1)
+	local tension = if charge > 0.45 then math.sin(self._now * 56) * 0.028 * charge else 0
+	local pulse = math.sin(self._now * 10) * 0.02 * charge
+	local rootOffset = Vector3.new(tension, -0.36 * charge + pulse, 0.16 * charge)
+	local yaw = math.rad(-48 * charge)
+	local pitch = math.rad(-20 * charge)
+	local roll = math.rad(-8 * charge)
 
-	applyTransform(torso, CFrame.Angles(pitch, yaw, math.rad(-6 * alpha)), alpha, if joints.waist then nil else rootOffset)
+	applyTransform(torso, CFrame.Angles(pitch, yaw, roll), charge, if joints.waist then nil else rootOffset)
 	if joints.waist then
-		composeTransform(joints.root, IDENTITY, alpha, rootOffset)
+		composeTransform(joints.root, CFrame.Angles(0, math.rad(-12 * charge), 0), charge, rootOffset)
 	end
-	applyTransform(joints.neck, CFrame.Angles(math.rad(14 * alpha), -yaw * 0.85, 0), alpha)
+	applyTransform(joints.neck, CFrame.Angles(math.rad(18 * charge), -yaw * 0.88, math.rad(6 * charge)), charge)
+	-- Punho direito armado rente ao quadril/costela acumulando forca
 	applyTransform(
 		joints.rightShoulder,
-		CFrame.Angles(0, math.rad(-24), 0) * CFrame.Angles(math.rad(-54), 0, math.rad(24)),
-		alpha
+		CFrame.Angles(math.rad(-38 - 10 * charge), math.rad(-28), math.rad(28)),
+		charge
 	)
-	applyTransform(joints.rightElbow, CFrame.Angles(math.rad(96), 0, 0), alpha)
+	applyTransform(joints.rightElbow, CFrame.Angles(math.rad(114), 0, 0), charge)
+	-- Braco esquerdo estendido a frente em guarda/mira
 	applyTransform(
 		joints.leftShoulder,
-		CFrame.Angles(0, math.rad(-18), 0) * CFrame.Angles(math.rad(68), 0, math.rad(-6)),
-		alpha
+		CFrame.Angles(0, math.rad(-28), 0) * CFrame.Angles(math.rad(82), 0, math.rad(-8)),
+		charge
 	)
-	applyTransform(joints.leftElbow, CFrame.Angles(math.rad(42), 0, 0), alpha)
-	applyTransform(joints.rightHip, CFrame.Angles(math.rad(-26), 0, math.rad(6)), alpha)
-	applyTransform(joints.leftHip, CFrame.Angles(math.rad(32), 0, math.rad(-6)), alpha)
-	applyTransform(joints.rightKnee, CFrame.Angles(math.rad(-30), 0, 0), alpha)
-	applyTransform(joints.leftKnee, CFrame.Angles(math.rad(-24), 0, 0), alpha)
+	applyTransform(joints.leftElbow, CFrame.Angles(math.rad(24), 0, 0), charge)
+	-- Base marcial bem aberta e baixa
+	applyTransform(joints.leftHip, CFrame.Angles(math.rad(42), 0, math.rad(-10)), charge)
+	applyTransform(joints.rightHip, CFrame.Angles(math.rad(-34), 0, math.rad(10)), charge)
+	applyTransform(joints.leftKnee, CFrame.Angles(math.rad(-46), 0, 0), charge)
+	applyTransform(joints.rightKnee, CFrame.Angles(math.rad(-38), 0, 0), charge)
 end
 
 function AnimationStateMachine:_applyShurikenThrowPose(joints: JointSet, t: number)
 	local torso = joints.waist or joints.root
+	local rootEntry = joints.root
 	local wind = 0
 	local flick = 0
-	if t < 0.26 then
-		wind = easeInOutQuad(t / 0.26)
-	elseif t < 0.56 then
-		local k = easeOutCubic((t - 0.26) / 0.30)
+	if t < 0.24 then
+		wind = easeInOutQuad(t / 0.24)
+	elseif t < 0.50 then
+		local k = easeOutCubic((t - 0.24) / 0.26)
 		wind = 1 - k
 		flick = k
+	elseif t < 0.64 then
+		flick = 1
 	else
-		flick = 1 - easeInOutQuad((t - 0.56) / 0.44)
+		flick = 1 - easeInOutQuad((t - 0.64) / 0.36)
 	end
 
 	local alpha = math.min(1, wind + flick)
-	local yaw = math.rad(-28 * wind + 34 * flick)
-	local pitch = math.rad(6 * wind - 18 * flick)
-	applyTransform(torso, CFrame.Angles(pitch, yaw, 0), alpha)
-	applyTransform(joints.neck, CFrame.Angles(-pitch * 0.65, -yaw * 0.8, 0), alpha)
+	local yaw = math.rad(-44 * wind + 52 * flick)
+	local pitch = math.rad(8 * wind - 22 * flick)
+	local roll = math.rad(-8 * wind + 6 * flick)
+	local rootOffset = Vector3.new(0, -0.14 * wind - 0.10 * flick, 0.10 * wind - 0.24 * flick)
+
+	applyTransform(torso, CFrame.Angles(pitch, yaw, roll), alpha, if joints.waist then nil else rootOffset)
+	if joints.waist then
+		composeTransform(rootEntry, CFrame.Angles(0, math.rad(-10 * wind + 12 * flick), 0), alpha, rootOffset)
+	end
+	applyTransform(joints.neck, CFrame.Angles(-pitch * 0.72, -yaw * 0.85, -roll * 0.4), alpha)
+	-- Braco direito arma aberto/alto e chicoteia em arco horizontal/diagonal de lancamento ninja
 	applyTransform(
 		joints.rightShoulder,
 		lerpRot(
-			CFrame.Angles(math.rad(-42 * wind), math.rad(-18 * wind), math.rad(34 * wind)),
-			CFrame.Angles(0, math.rad(28), 0) * CFrame.Angles(math.rad(92), 0, math.rad(10)),
+			CFrame.Angles(math.rad(-34), math.rad(-32), math.rad(56)),
+			CFrame.Angles(0, math.rad(46), 0) * CFrame.Angles(math.rad(96), 0, math.rad(-12)),
 			flick
 		),
 		alpha
 	)
-	applyTransform(joints.rightElbow, CFrame.Angles(math.rad(72 * wind + 12 * flick), 0, 0), alpha)
+	applyTransform(joints.rightElbow, CFrame.Angles(math.rad(88 * wind + 8 * flick), 0, 0), alpha)
+	-- Braco esquerdo aponta na preparacao e recua em contra-equilibrio no arremesso
 	applyTransform(
 		joints.leftShoulder,
 		lerpRot(
-			CFrame.Angles(math.rad(56 * wind), math.rad(-16 * wind), 0),
-			CFrame.Angles(math.rad(-20 * flick), 0, math.rad(-14 * flick)),
+			CFrame.Angles(math.rad(76), math.rad(-26), math.rad(-10)),
+			CFrame.Angles(math.rad(-38), math.rad(16), math.rad(-24)),
 			flick
 		),
 		alpha
 	)
-	applyTransform(joints.leftElbow, CFrame.Angles(math.rad(28 * alpha), 0, 0), alpha)
+	applyTransform(joints.leftElbow, CFrame.Angles(math.rad(22 * wind + 68 * flick), 0, 0), alpha)
+	-- Base agil com passo a frente no lancamento
+	local legAlpha = alpha * math.clamp(1 - self._moveSpeed / 18, 0.25, 1)
+	applyTransform(joints.leftHip, CFrame.Angles(math.rad(18 * wind + 26 * flick), 0, math.rad(-6 * alpha)), legAlpha)
+	applyTransform(joints.rightHip, CFrame.Angles(math.rad(-16 * wind - 24 * flick), 0, math.rad(6 * alpha)), legAlpha)
+	applyTransform(joints.leftKnee, CFrame.Angles(math.rad(-22 * wind - 26 * flick), 0, 0), legAlpha)
+	applyTransform(joints.rightKnee, CFrame.Angles(math.rad(-18 * wind - 14 * flick), 0, 0), legAlpha)
 end
 
 function AnimationStateMachine:_applyGuardPose(joints: JointSet, alpha: number)
@@ -1545,7 +1745,7 @@ function AnimationStateMachine:ApplyStepped()
 			then self._frozenAttackElapsed
 			else sampleElapsed(state.activeAttackStart, now, now)
 		local t = math.clamp(elapsed / duration, 0, 1)
-		self:_applyComboPose(joints, hitIndex, t)
+		self:_applyComboPose(joints, hitIndex, t, state.activeAttackMode)
 		return
 	end
 

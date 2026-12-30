@@ -5,6 +5,7 @@
 -- e sincroniza atributos leves no Player para a HUD.
 
 local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -65,6 +66,79 @@ local function syncPlayerAttributes(player: Player, profile: PlayerProfile)
 	player:SetAttribute("ShinobiRank", prog.Rank)
 	player:SetAttribute("Clan", prog.Clan)
 	player:SetAttribute("Element", prog.Element)
+	player:SetAttribute("StarterClass", prog.StarterClass)
+	player:SetAttribute("SelectedClass", prog.StarterClass)
+	local G1ConfigMod = SharedFolder:FindFirstChild("G1Config")
+	if G1ConfigMod and G1ConfigMod:IsA("ModuleScript") then
+		local okCfg, g1Cfg = pcall(require, G1ConfigMod)
+		if okCfg and typeof(g1Cfg) == "table" and typeof(g1Cfg.Classes) == "table" then
+			local cls = g1Cfg.Classes[prog.StarterClass]
+			player:SetAttribute("ClassPassiva", if cls then cls.Passive else "")
+		end
+	end
+	player:SetAttribute("StatPoints", prog.StatPoints)
+	local stats = profile.RPG.Stats
+	player:SetAttribute("Ninjutsu", stats.Ninjutsu)
+	player:SetAttribute("Taijutsu", stats.Taijutsu)
+	player:SetAttribute("Vitalidade", stats.Vitalidade)
+	player:SetAttribute("Agilidade", stats.Agilidade)
+	player:SetAttribute("ChakraAttribute", stats.Chakra)
+	local bonusVit = tonumber(player:GetAttribute("EquipmentBonusVitalidade")) or 0
+	local bonusCha = tonumber(player:GetAttribute("EquipmentBonusChakra")) or 0
+	local bonusAgi = tonumber(player:GetAttribute("EquipmentBonusAgilidade")) or 0
+	player:SetAttribute("MaxHealthRPG", 100 + (stats.Vitalidade + bonusVit) * 8)
+	player:SetAttribute("MaxChakraRPG", 100 + (stats.Chakra + bonusCha) * 5)
+	player:SetAttribute("MaxStaminaRPG", 100 + (stats.Agilidade + bonusAgi) * 3)
+	for key, value in profile.RPG.Mastery do
+		if typeof(key) == "string" and typeof(value) == "number" then
+			player:SetAttribute("Mastery_" .. key, value)
+		end
+	end
+	for key, value in profile.RPG.MissionProgress do
+		if typeof(key) == "string" and typeof(value) == "number" then
+			player:SetAttribute("Mission_" .. key, value)
+		end
+	end
+	local okUnlocked, unlockedJson = pcall(HttpService.JSONEncode, HttpService, prog.UnlockedElements)
+	if okUnlocked then
+		player:SetAttribute("UnlockedElementsJson", unlockedJson)
+	end
+
+	-- Sincroniza campos das Etapas H, I e J para a UI
+	local rpg = profile.RPG
+	player:SetAttribute("ChuninUnlocked", rpg.ChuninUnlocked == true)
+	player:SetAttribute("JoninUnlocked", rpg.JoninUnlocked == true)
+	player:SetAttribute("AnbuUnlocked", rpg.AnbuUnlocked == true)
+	player:SetAttribute("Tier4Unlocked", rpg.Tier4Unlocked == true)
+	player:SetAttribute("LineageStage", rpg.LineageStage or 0)
+	player:SetAttribute("ActiveGenetic", rpg.ActiveGenetic or "None")
+	player:SetAttribute("EquippedTrunfo", rpg.EquippedTrunfo or "Nenhum")
+	player:SetAttribute("EquippedTitle", rpg.EquippedTitle or "Nenhum")
+	player:SetAttribute("EquippedBijuu", rpg.EquippedBijuu or "Nenhuma")
+	local okTitles, titlesJson = pcall(HttpService.JSONEncode, HttpService, rpg.Titles)
+	if okTitles then
+		player:SetAttribute("TitlesJson", titlesJson)
+	end
+	local okTrunfos, trunfosJson = pcall(HttpService.JSONEncode, HttpService, rpg.UnlockedTrunfos)
+	if okTrunfos then
+		player:SetAttribute("UnlockedTrunfosJson", trunfosJson)
+	end
+	local okBijuus, bijuusJson = pcall(HttpService.JSONEncode, HttpService, rpg.UnlockedBijuus)
+	if okBijuus then
+		player:SetAttribute("UnlockedBijuusJson", bijuusJson)
+	end
+	local okUpgrades, upgradesJson = pcall(HttpService.JSONEncode, HttpService, rpg.EquipUpgrades)
+	if okUpgrades then
+		player:SetAttribute("EquipUpgradesJson", upgradesJson)
+	end
+	local okBossItems, bossItemsJson = pcall(HttpService.JSONEncode, HttpService, rpg.BossItems)
+	if okBossItems then
+		player:SetAttribute("BossItemsJson", bossItemsJson)
+	end
+	local okPity, pityJson = pcall(HttpService.JSONEncode, HttpService, rpg.PityCounters)
+	if okPity then
+		player:SetAttribute("PityCountersJson", pityJson)
+	end
 end
 
 local function flushPlayTime(state: SessionState)
@@ -431,6 +505,13 @@ function PlayerDataService.AddXp(player: Player, amount: number): (number, numbe
 	end
 
 	local prog = state.profile.Progression
+	if prog.Level >= ProfileSchema.MAX_LEVEL then
+		prog.XP = math.min(prog.XP, 0)
+		state.profile.Meta.UpdatedAt = os.time()
+		state.dirty = true
+		syncPlayerAttributes(player, state.profile)
+		return prog.Level, prog.XP, false
+	end
 	local delta = math.floor(amount)
 	if delta <= 0 then
 		return prog.Level, prog.XP, false
@@ -439,16 +520,22 @@ function PlayerDataService.AddXp(player: Player, amount: number): (number, numbe
 	prog.XP += delta
 	local leveledUp = false
 	while true do
+		if prog.Level >= 300 then
+			prog.XP = 0
+			break
+		end
 		local needed = ProfileSchema.GetXpForNextLevel(prog.Level)
 		if prog.XP < needed then
 			break
 		end
 		prog.XP -= needed
 		prog.Level += 1
+		prog.StatPoints += 1
 		leveledUp = true
 	end
 
 	prog.Rank = ProfileSchema.GetRankForLevel(prog.Level)
+	prog.ShinobiRank = prog.Rank
 	state.profile.Meta.UpdatedAt = os.time()
 	state.dirty = true
 	syncPlayerAttributes(player, state.profile)
@@ -486,6 +573,384 @@ function PlayerDataService.IncrementDummiesDefeated(player: Player): number
 	state.profile.Meta.UpdatedAt = os.time()
 	state.dirty = true
 	return combat.DummiesDefeated
+end
+
+function PlayerDataService.AllocateStat(player: Player, statName: string): (boolean, number)
+	local state = sessionStates[player]
+	if not state or state.released then
+		return false, 0
+	end
+	local valid = statName == "Ninjutsu" or statName == "Taijutsu" or statName == "Chakra"
+		or statName == "Agilidade" or statName == "Vitalidade"
+	if not valid or state.profile.Progression.StatPoints <= 0 then
+		return false, state.profile.Progression.StatPoints
+	end
+	state.profile.Progression.StatPoints -= 1
+	state.profile.RPG.Stats[statName] += 1
+	state.profile.Meta.UpdatedAt = os.time()
+	state.dirty = true
+	syncPlayerAttributes(player, state.profile)
+	return true, state.profile.Progression.StatPoints
+end
+
+function PlayerDataService.ResetStats(player: Player): boolean
+	local state = sessionStates[player]
+	if not state or state.released then
+		return false
+	end
+	local stats = state.profile.RPG.Stats
+	local spent = (stats.Ninjutsu - 5) + (stats.Taijutsu - 5) + (stats.Chakra - 5)
+		+ (stats.Agilidade - 5) + (stats.Vitalidade - 5)
+	stats.Ninjutsu = 5
+	stats.Taijutsu = 5
+	stats.Chakra = 5
+	stats.Agilidade = 5
+	stats.Vitalidade = 5
+	state.profile.Progression.StatPoints += math.max(0, spent)
+	state.profile.Meta.UpdatedAt = os.time()
+	state.dirty = true
+	syncPlayerAttributes(player, state.profile)
+	return true
+end
+
+function PlayerDataService.SetStarterClass(player: Player, classId: string): (boolean, string)
+	local state = sessionStates[player]
+	if not state or state.released then
+		return false, "Perfil indisponível"
+	end
+	if state.profile.Progression.Level < 5 then
+		return false, "Promova-se a Genin primeiro (Nv. 5)"
+	end
+	local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
+	local G1Config = require(SharedFolder:WaitForChild("G1Config"))
+	local classCfg = G1Config.Classes[classId]
+	if not classCfg then
+		return false, "Especialização inválida"
+	end
+	if state.profile.Progression.StarterClass ~= "Nenhuma" then
+		return false, "Especialização já escolhida"
+	end
+
+	state.profile.Progression.StarterClass = classId
+	state.profile.Progression.ShinobiRank = "Genin"
+	state.profile.Progression.Rank = "Genin"
+	if classCfg.BonusStat == "Taijutsu" then
+		state.profile.RPG.Stats.Taijutsu += classCfg.BonusAmount
+	elseif classCfg.BonusStat == "Ninjutsu" then
+		state.profile.RPG.Stats.Ninjutsu += classCfg.BonusAmount
+	elseif classCfg.BonusStat == "Agilidade" then
+		state.profile.RPG.Stats.Agilidade += classCfg.BonusAmount
+	end
+	state.profile.Progression.StatPoints += 1
+	if not table.find(state.profile.RPG.Titles, "Genin da Folha") then
+		table.insert(state.profile.RPG.Titles, "Genin da Folha")
+	end
+	state.profile.Progression.Ryo += 50
+	state.profile.Meta.UpdatedAt = os.time()
+	state.dirty = true
+	syncPlayerAttributes(player, state.profile)
+	player:SetAttribute("SelectedClass", classId)
+	player:SetAttribute("ClassPassiva", classCfg.Passive)
+	return true, classCfg.InitialItem
+end
+
+function PlayerDataService.UnlockElement(player: Player, elementId: string): (boolean, string)
+	local state = sessionStates[player]
+	if not state or state.released then
+		return false, "Perfil indisponível"
+	end
+	local level = state.profile.Progression.Level
+	local maxSlots = if state.profile.RPG.ChuninUnlocked then 2 else 1
+	if level < 15 then
+		return false, "Exame disponível a partir do Nv. 15"
+	end
+	if #state.profile.Progression.UnlockedElements >= maxSlots then
+		return false, if maxSlots == 1
+			then "1º Slot de Elemento já desbloqueado (Exame Chūnin no Nv. 60 libera o 2º)"
+			else "Slots elementais base já desbloqueados"
+	end
+	local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
+	local G1Config = require(SharedFolder:WaitForChild("G1Config"))
+	local valid = false
+	for _, id in G1Config.ElementOrder do
+		if id == elementId then
+			valid = true
+			break
+		end
+	end
+	if not valid then
+		return false, "Afinidade inválida"
+	end
+	for _, id in state.profile.Progression.UnlockedElements do
+		if id == elementId then
+			return false, "Elemento já desbloqueado"
+		end
+	end
+	table.insert(state.profile.Progression.UnlockedElements, elementId)
+	state.profile.Progression.Element = elementId
+	state.profile.Meta.UpdatedAt = os.time()
+	state.dirty = true
+	syncPlayerAttributes(player, state.profile)
+	return true, elementId
+end
+
+function PlayerDataService.AddMastery(player: Player, skillId: string, amount: number): (number, number)
+	local state = sessionStates[player]
+	if not state or state.released then
+		return 0, 0
+	end
+	if typeof(skillId) ~= "string" or skillId == "" or typeof(amount) ~= "number" or amount <= 0 then
+		return 0, 0
+	end
+	local mastery = state.profile.RPG.Mastery
+	local current = mastery[skillId] or 0
+	local added = math.clamp(math.floor(amount), 1, 100)
+	local updated = math.min(5000, current + added)
+	mastery[skillId] = updated
+	state.profile.Meta.UpdatedAt = os.time()
+	state.dirty = true
+	local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
+	local G1Config = require(SharedFolder:WaitForChild("G1Config"))
+	local level = G1Config.GetMasteryLevel(updated)
+	player:SetAttribute("Mastery_" .. skillId, updated)
+	syncPlayerAttributes(player, state.profile)
+	return updated, level
+end
+
+function PlayerDataService.GetMasteryLevel(player: Player, skillId: string): number
+	local state = sessionStates[player]
+	if not state then
+		return 0
+	end
+	local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
+	local G1Config = require(SharedFolder:WaitForChild("G1Config"))
+	return G1Config.GetMasteryLevel(state.profile.RPG.Mastery[skillId] or 0)
+end
+
+function PlayerDataService.SetInventory(player: Player, owned: any, equipped: any, consumables: any): boolean
+	local state = sessionStates[player]
+	if not state or state.released then
+		return false
+	end
+
+	local ownedMap: { [string]: boolean } = {}
+	if typeof(owned) == "table" then
+		for key, value in owned do
+			if typeof(key) == "string" and value == true then
+				ownedMap[key] = true
+			end
+		end
+	end
+
+	local equippedMap: { [string]: string } = {}
+	if typeof(equipped) == "table" then
+		for key, value in equipped do
+			if typeof(key) == "string" and typeof(value) == "string" and value ~= "" then
+				equippedMap[key] = value
+			end
+		end
+	end
+
+	local consumableMap: { [string]: number } = {}
+	if typeof(consumables) == "table" then
+		for key, value in consumables do
+			if typeof(key) == "string" and typeof(value) == "number" and value == value then
+				consumableMap[key] = math.clamp(math.floor(value), 0, 1000)
+			end
+		end
+	end
+
+	state.profile.Inventory.OwnedEquipables = ownedMap
+	state.profile.Inventory.Equipped = equippedMap
+	state.profile.Inventory.Consumables = consumableMap
+	state.profile.Meta.UpdatedAt = os.time()
+	state.dirty = true
+	return true
+end
+
+function PlayerDataService.AddMissionProgress(player: Player, goalKey: string, amount: number): number
+	local state = sessionStates[player]
+	if not state or state.released or typeof(goalKey) ~= "string" or typeof(amount) ~= "number" then
+		return 0
+	end
+	local progress = state.profile.RPG.MissionProgress
+	local nextValue = math.min(1000, (progress[goalKey] or 0) + math.max(0, math.floor(amount)))
+	progress[goalKey] = nextValue
+	state.profile.Meta.UpdatedAt = os.time()
+	state.dirty = true
+	player:SetAttribute("Mission_" .. goalKey, nextValue)
+	return nextValue
+end
+
+function PlayerDataService.CompleteMission(player: Player, missionId: string): (boolean, string)
+	local state = sessionStates[player]
+	if not state or state.released then
+		return false, "Perfil indisponível"
+	end
+	local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
+	local G2Config = require(SharedFolder:WaitForChild("G2Config"))
+	local mission: any = nil
+	for _, candidate in G2Config.Missions do
+		if candidate.Id == missionId then
+			mission = candidate
+			break
+		end
+	end
+	if not mission then
+		return false, "Missão inválida"
+	end
+	local progress = state.profile.RPG.MissionProgress[mission.GoalKey] or 0
+	if progress < mission.Goal then
+		return false, "Objetivo incompleto"
+	end
+	local alreadyCompleted = false
+	for _, completedId in state.profile.RPG.CompletedMissions do
+		if completedId == missionId then
+			alreadyCompleted = true
+			break
+		end
+	end
+	if not alreadyCompleted then
+		table.insert(state.profile.RPG.CompletedMissions, missionId)
+	end
+	state.profile.RPG.MissionProgress[mission.GoalKey] = 0
+	state.profile.Progression.Ryo += mission.Ryo
+	PlayerDataService.AddXp(player, mission.Xp)
+	state.profile.Meta.UpdatedAt = os.time()
+	state.dirty = true
+	syncPlayerAttributes(player, state.profile)
+	return true, string.format("Missão concluída: +%d XP, +%d Ryō", mission.Xp, mission.Ryo)
+end
+
+function PlayerDataService.ResetProfile(player: Player): boolean
+	local state = sessionStates[player]
+	if not state or state.released then
+		return false
+	end
+
+	-- Limpa atributos dinâmicos antigos de Maestria e Missões antes de sincronizar o perfil zerado
+	for attrName, _ in player:GetAttributes() do
+		if string.sub(attrName, 1, 8) == "Mastery_" or string.sub(attrName, 1, 8) == "Mission_" then
+			player:SetAttribute(attrName, 0)
+		end
+	end
+
+	state.profile = ProfileSchema.CreateDefaultProfile()
+	state.dirty = true
+	syncPlayerAttributes(player, state.profile)
+	task.spawn(saveSessionAsync, player, state, false)
+	return true
+end
+
+--------------------------------------------------------------------------------
+-- API Pública — Etapas H, I e J (Exames, Linhagem, Clã, Gold Sink, Bosses, Bijūs)
+--------------------------------------------------------------------------------
+
+function PlayerDataService.SpendRyo(player: Player, amount: number): boolean
+	local state = sessionStates[player]
+	if not state or state.released or typeof(amount) ~= "number" or amount <= 0 then
+		return false
+	end
+	local cost = math.floor(amount)
+	if state.profile.Progression.Ryo < cost then
+		return false
+	end
+	state.profile.Progression.Ryo -= cost
+	state.profile.Meta.UpdatedAt = os.time()
+	state.dirty = true
+	syncPlayerAttributes(player, state.profile)
+	return true
+end
+
+function PlayerDataService.AwardTitle(player: Player, title: string): boolean
+	local state = sessionStates[player]
+	if not state or state.released or typeof(title) ~= "string" or title == "" then
+		return false
+	end
+	if not table.find(state.profile.RPG.Titles, title) then
+		table.insert(state.profile.RPG.Titles, title)
+		if state.profile.RPG.EquippedTitle == "Nenhum" then
+			state.profile.RPG.EquippedTitle = title
+		end
+		state.profile.Meta.UpdatedAt = os.time()
+		state.dirty = true
+		syncPlayerAttributes(player, state.profile)
+		return true
+	end
+	return false
+end
+
+function PlayerDataService.EquipTitle(player: Player, title: string): (boolean, string)
+	local state = sessionStates[player]
+	if not state or state.released then
+		return false, "Perfil indisponível"
+	end
+	if title ~= "Nenhum" and not table.find(state.profile.RPG.Titles, title) then
+		return false, "Título não desbloqueado"
+	end
+	state.profile.RPG.EquippedTitle = title
+	state.profile.Meta.UpdatedAt = os.time()
+	state.dirty = true
+	syncPlayerAttributes(player, state.profile)
+	return true, "Título equipado: " .. title
+end
+
+function PlayerDataService.AddBossItem(player: Player, itemId: string, qty: number): number
+	local state = sessionStates[player]
+	if not state or state.released or typeof(itemId) ~= "string" or itemId == "" then
+		return 0
+	end
+	local cur = state.profile.RPG.BossItems[itemId] or 0
+	local updated = math.min(999, cur + math.max(1, math.floor(qty)))
+	state.profile.RPG.BossItems[itemId] = updated
+	state.profile.Meta.UpdatedAt = os.time()
+	state.dirty = true
+	syncPlayerAttributes(player, state.profile)
+	return updated
+end
+
+function PlayerDataService.ConsumeBossItem(player: Player, itemId: string, qty: number): boolean
+	local state = sessionStates[player]
+	if not state or state.released then
+		return false
+	end
+	local need = math.max(1, math.floor(qty))
+	local cur = state.profile.RPG.BossItems[itemId] or 0
+	if cur < need then
+		return false
+	end
+	state.profile.RPG.BossItems[itemId] = cur - need
+	state.profile.Meta.UpdatedAt = os.time()
+	state.dirty = true
+	syncPlayerAttributes(player, state.profile)
+	return true
+end
+
+function PlayerDataService.IncrementPity(player: Player, pityKey: string, resetToZero: boolean?): number
+	local state = sessionStates[player]
+	if not state or state.released then
+		return 0
+	end
+	local nextVal = if resetToZero then 0 else (state.profile.RPG.PityCounters[pityKey] or 0) + 1
+	state.profile.RPG.PityCounters[pityKey] = nextVal
+	state.profile.Meta.UpdatedAt = os.time()
+	state.dirty = true
+	syncPlayerAttributes(player, state.profile)
+	return nextVal
+end
+
+function PlayerDataService.MutateProfile(player: Player, mutator: (profile: PlayerProfile) -> (boolean, string)): (boolean, string)
+	local state = sessionStates[player]
+	if not state or state.released then
+		return false, "Perfil indisponível"
+	end
+	local ok, msg = mutator(state.profile)
+	if ok then
+		state.profile.Meta.UpdatedAt = os.time()
+		state.dirty = true
+		syncPlayerAttributes(player, state.profile)
+	end
+	return ok, msg
 end
 
 return PlayerDataService

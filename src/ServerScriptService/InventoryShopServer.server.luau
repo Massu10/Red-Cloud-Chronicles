@@ -14,6 +14,8 @@ local CombatConfig = require(ReplicatedStorage:WaitForChild("CombatConfig"))
 local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
 local InventoryConfig = require(SharedFolder:WaitForChild("InventoryConfig"))
 local RemotesRegistry = require(SharedFolder:WaitForChild("RemotesRegistry"))
+local CoreFolder = script.Parent:WaitForChild("Core")
+local PlayerDataService = require(CoreFolder:WaitForChild("PlayerDataService"))
 
 --------------------------------------------------------------------------------
 -- RemoteEvents via RemotesRegistry
@@ -130,11 +132,99 @@ local function syncLoadoutAttributes(player: Player, state: PlayerInventoryState
 	player:SetAttribute("EquippedThrowableItemId", throwableItemId)
 end
 
+local function syncEquipmentBonuses(player: Player, state: PlayerInventoryState)
+	local bonuses = {
+		Taijutsu = 0,
+		Ninjutsu = 0,
+		Chakra = 0,
+		Agilidade = 0,
+		Vitalidade = 0,
+	}
+	for _, itemId in state.equipped do
+		local cfg = InventoryConfig.Equipables[itemId]
+		local bonus = cfg and cfg.StatsBonus
+		if typeof(bonus) == "table" then
+			for _, statName in { "Taijutsu", "Ninjutsu", "Chakra", "Agilidade", "Vitalidade" } do
+				bonuses[statName] += tonumber(bonus[statName]) or 0
+			end
+		end
+	end
+	for _, statName in { "Taijutsu", "Ninjutsu", "Chakra", "Agilidade", "Vitalidade" } do
+		player:SetAttribute("EquipmentBonus" .. statName, bonuses[statName])
+	end
+
+	local profile = PlayerDataService.GetProfile(player)
+	if profile then
+		local stats = profile.RPG.Stats
+		local maxHealth = 100 + (stats.Vitalidade + bonuses.Vitalidade) * 8
+		local maxChakra = 100 + (stats.Chakra + bonuses.Chakra) * 5
+		local maxStamina = 100 + (stats.Agilidade + bonuses.Agilidade) * 3
+		player:SetAttribute("MaxHealthRPG", maxHealth)
+		player:SetAttribute("MaxChakraRPG", maxChakra)
+		player:SetAttribute("MaxStaminaRPG", maxStamina)
+		player:SetAttribute("MaxHealth", maxHealth)
+		player:SetAttribute("MaxStamina", maxStamina)
+		player:SetAttribute("MaxChakra", maxChakra)
+		local character = player.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid.MaxHealth = maxHealth
+			humanoid.Health = math.min(humanoid.Health + 0, maxHealth)
+			player:SetAttribute("Stamina", math.min(maxStamina, tonumber(player:GetAttribute("Stamina")) or maxStamina))
+			player:SetAttribute("Chakra", math.min(maxChakra, tonumber(player:GetAttribute("Chakra")) or maxChakra))
+		end
+	end
+end
+
+local function getUnmetRequirements(player: Player, itemCfg: any): { [string]: any }
+	local profile = PlayerDataService.GetProfile(player)
+	if not profile then
+		return { ProfileLoaded = false }
+	end
+	local req = itemCfg.Requirements
+	if typeof(req) ~= "table" then
+		return {}
+	end
+	local stats = profile.RPG.Stats
+	local unmet: { [string]: any } = {}
+	local levelRequired = tonumber(req.MinLevel) or 0
+	if profile.Progression.Level < levelRequired then
+		unmet.MinLevel = { required = levelRequired, actual = profile.Progression.Level }
+	end
+	for _, statName in { "Taijutsu", "Ninjutsu", "Chakra", "Agilidade", "Vitalidade" } do
+		local required = tonumber(req[statName]) or 0
+		if stats[statName] < required then
+			unmet[statName] = { required = required, actual = stats[statName] }
+		end
+	end
+	return unmet
+end
+
+local function sendRequirementNotice(player: Player, unmet: { [string]: any })
+	local parts: { string } = {}
+	for key, value in unmet do
+		if typeof(value) == "table" then
+			table.insert(parts, string.format("%s %d/%d", key, value.actual, value.required))
+		end
+	end
+	inventoryRemote:FireClient(player, "Notice", {
+		Message = "Requisitos pendentes: " .. table.concat(parts, ", "),
+		IsError = true,
+	})
+end
+
 local function sendInventorySnapshot(player: Player, state: PlayerInventoryState)
+	PlayerDataService.SetInventory(player, state.owned, state.equipped, state.consumables)
+	syncEquipmentBonuses(player, state)
+	local requirements: { [string]: any } = {}
+	for itemId, cfg in InventoryConfig.Equipables do
+		requirements[itemId] = getUnmetRequirements(player, cfg)
+	end
 	inventoryRemote:FireClient(player, "Sync", {
 		equipped = table.clone(state.equipped),
 		consumables = table.clone(state.consumables),
 		owned = table.clone(state.owned),
+		requirements = requirements,
 	})
 end
 
@@ -458,12 +548,50 @@ local function onCharacterAdded(player: Player, character: Model)
 
 	applyAllEquippedVisuals(character, state)
 	syncLoadoutAttributes(player, state)
+	syncEquipmentBonuses(player, state)
 end
 
 local function onPlayerAdded(player: Player)
 	local state = getOrCreateState(player)
 	player:SetAttribute("IsDebugAuthorized", isDebugAuthorized(player))
 	syncLoadoutAttributes(player, state)
+
+	task.spawn(function()
+		local profile = PlayerDataService.WaitForProfile(player, 10)
+		if not profile or playerStates[player] ~= state or player.Parent ~= Players then
+			return
+		end
+		local savedInventory = profile.Inventory
+		if typeof(savedInventory) == "table" then
+			table.clear(state.owned)
+			for itemId, owned in savedInventory.OwnedEquipables do
+				if owned == true then
+					state.owned[itemId] = true
+				end
+			end
+			if next(state.owned) == nil then
+				for _, itemId in InventoryConfig.InitialOwnedEquipables do
+					state.owned[itemId] = true
+				end
+			end
+			if typeof(savedInventory.Equipped) == "table" then
+				for slotName, itemId in savedInventory.Equipped do
+					if typeof(slotName) == "string" and typeof(itemId) == "string" then
+						state.equipped[slotName] = itemId
+					end
+				end
+			end
+			if typeof(savedInventory.Consumables) == "table" then
+				for itemId, count in savedInventory.Consumables do
+					if typeof(itemId) == "string" and typeof(count) == "number" then
+						state.consumables[itemId] = math.clamp(math.floor(count), 0, 1000)
+					end
+				end
+			end
+			syncLoadoutAttributes(player, state)
+			sendInventorySnapshot(player, state)
+		end
+	end)
 
 	if state.charAddedConn then
 		state.charAddedConn:Disconnect()
@@ -510,6 +638,11 @@ inventoryRemote.OnServerEvent:Connect(function(player: Player, action: any, arg1
 		if not itemCfg or state.owned[arg1] ~= true then
 			return
 		end
+		local unmet = getUnmetRequirements(player, itemCfg)
+		if next(unmet) ~= nil then
+			sendRequirementNotice(player, unmet)
+			return
+		end
 
 		state.equipped[itemCfg.Slot] = arg1
 		syncLoadoutAttributes(player, state)
@@ -540,6 +673,61 @@ inventoryRemote.OnServerEvent:Connect(function(player: Player, action: any, arg1
 			applySlotVisual(character, arg1, state.equipped[arg1])
 		end
 
+		sendInventorySnapshot(player, state)
+	elseif action == "AllocateStat" and typeof(arg1) == "string" then
+		local ok, statPoints = PlayerDataService.AllocateStat(player, arg1)
+		inventoryRemote:FireClient(player, "Notice", {
+			Message = if ok then "Ponto aplicado em " .. arg1 else "Não há pontos disponíveis.",
+			IsError = not ok,
+		})
+		sendInventorySnapshot(player, state)
+	elseif action == "ResetStats" then
+		if not PlayerDataService.ResetStats(player) then
+			inventoryRemote:FireClient(player, "Notice", { Message = "Falha ao resetar atributos.", IsError = true })
+			return
+		end
+		local profile = PlayerDataService.GetProfile(player)
+		if profile then
+			for slotName, itemId in state.equipped do
+				if typeof(itemId) == "string" then
+					local cfg = InventoryConfig.Equipables[itemId]
+					if cfg and next(getUnmetRequirements(player, cfg)) ~= nil then
+						local defaultId = InventoryConfig.DefaultEquipped[slotName]
+						state.equipped[slotName] = defaultId
+						local character = player.Character
+						if character and character.Parent then
+							applySlotVisual(character, slotName, defaultId)
+						end
+					end
+				end
+			end
+		end
+		syncLoadoutAttributes(player, state)
+		inventoryRemote:FireClient(player, "Notice", { Message = "Atributos resetados e itens inválidos foram desequipados.", IsError = false })
+		sendInventorySnapshot(player, state)
+	elseif action == "ChooseStarterClass" and typeof(arg1) == "string" then
+		local ok, result = PlayerDataService.SetStarterClass(player, arg1)
+		if ok then
+			-- Recompensa real de promoção a Genin: Bandana da Folha (+ Kunai de Treino para Armamento)
+			state.owned["BandanaFolha"] = true
+			if arg1 == "Armamento" then
+				state.owned["KunaiTreino"] = true
+			end
+		end
+		inventoryRemote:FireClient(player, "Notice", {
+			Message = if ok then "Genin! Especialização: " .. arg1 .. " • Bandana da Folha recebida!" else result,
+			IsError = not ok,
+		})
+		sendInventorySnapshot(player, state)
+	elseif action == "UnlockElement" and typeof(arg1) == "string" then
+		local ok, result = PlayerDataService.UnlockElement(player, arg1)
+		if ok then
+			state.owned["ColeteChunin"] = true
+		end
+		inventoryRemote:FireClient(player, "Notice", {
+			Message = if ok then "Afinidade desbloqueada: " .. result .. " • Colete Chunin recebido!" else result,
+			IsError = not ok,
+		})
 		sendInventorySnapshot(player, state)
 	elseif action == "UseConsumable" then
 		if typeof(arg1) ~= "string" then
@@ -757,6 +945,31 @@ debugRemote.OnServerEvent:Connect(function(player: Player, action: any)
 		else
 			Lighting.ClockTime = InventoryConfig.DayClockTime
 		end
+	elseif action == "ResetPlayerProfile" then
+		if not PlayerDataService.ResetProfile(player) then
+			return
+		end
+		-- Restaura o estado do inventário para o padrão de jogador novo
+		local freshState = createInitialState()
+		local currentState = playerStates[player]
+		if currentState then
+			currentState.owned = freshState.owned
+			currentState.equipped = freshState.equipped
+			currentState.consumables = freshState.consumables
+			table.clear(currentState.consumableCooldowns)
+			syncLoadoutAttributes(player, currentState)
+			local character = player.Character
+			if character and character.Parent then
+				applyAllEquippedVisuals(character, currentState)
+			end
+			sendInventorySnapshot(player, currentState)
+		end
+		-- Restaura Vida/Chakra/Stamina para os valores base de Nível 1
+		local _, humanoid, _ = getAliveCharacter(player)
+		if humanoid then
+			humanoid.Health = humanoid.MaxHealth
+		end
+		debugRemote:FireClient(player, "RefillClientResources")
 	end
 end)
 

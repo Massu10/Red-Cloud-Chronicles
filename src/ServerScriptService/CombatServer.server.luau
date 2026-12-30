@@ -15,6 +15,8 @@ local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
 local RemotesRegistry = require(SharedFolder:WaitForChild("RemotesRegistry"))
 local CoreFolder = ServerScriptService:WaitForChild("Core")
 local PlayerDataService = require(CoreFolder:WaitForChild("PlayerDataService"))
+local G1Config = require(SharedFolder:WaitForChild("G1Config"))
+local G2Config = require(SharedFolder:WaitForChild("G2Config"))
 
 --------------------------------------------------------------------------------
 -- Garantia dos RemoteEvents via RemotesRegistry
@@ -1432,6 +1434,17 @@ applyIncomingHit = function(info: IncomingHitInfo): boolean
 	if info.targetModel:FindFirstChildOfClass("ForceField") then
 		return false
 	end
+	if info.attackerPlayer and info.targetPlayer then
+		local isDuel = info.attackerPlayer:GetAttribute("DuelOpponentUserId") == info.targetPlayer.UserId
+			and info.targetPlayer:GetAttribute("DuelOpponentUserId") == info.attackerPlayer.UserId
+		if not isDuel then
+			local targetSafe = G2Config.IsInSafeZone(info.targetRoot.Position)
+			local attackerSafe = G2Config.IsInSafeZone(info.attackerRoot.Position)
+			if targetSafe or attackerSafe then
+				return false
+			end
+		end
+	end
 
 	local now = os.clock()
 	local targetPlayer = info.targetPlayer
@@ -1587,6 +1600,20 @@ end
 -- Combate Taijutsu (Slot 1/A Leve, Slot 2/B Pesado + Ataque Carregado)
 --------------------------------------------------------------------------------
 
+local function getG1DamageMultiplier(player: Player, masteryKey: string): number
+	local profile = PlayerDataService.GetProfile(player)
+	if not profile then
+		return 1
+	end
+	local masteryLevel = G1Config.GetMasteryLevel(profile.RPG.Mastery[masteryKey] or 0)
+	local masteryBonus = masteryLevel * 0.02
+	local taijutsuBonus = math.max(0, profile.RPG.Stats.Taijutsu - 5) * 0.01
+	local equipmentBonusAttr = player:GetAttribute("EquipmentBonusTaijutsu")
+	local equipmentBonus = if typeof(equipmentBonusAttr) == "number" then equipmentBonusAttr * 0.01 else 0
+	local classBonus = if profile.Progression.StarterClass == "Taijutsu" then 0.05 else 0
+	return 1 + masteryBonus + taijutsuBonus + equipmentBonus + classBonus
+end
+
 local function performMeleeHitbox(
 	player: Player,
 	character: Model,
@@ -1632,14 +1659,16 @@ local function performMeleeHitbox(
 		end
 
 		local targetPlayer = Players:GetPlayerFromCharacter(targetModel)
-		applyIncomingHit({
+		local masteryKey = if isFinisher then "TaijutsuHeavy" else "TaijutsuLight"
+		local scaledDamage = math.round(damage * getG1DamageMultiplier(player, masteryKey))
+		local didHit = applyIncomingHit({
 			targetModel = targetModel,
 			targetHum = targetHum,
 			targetRoot = targetRoot,
 			targetPlayer = targetPlayer,
 			attackerPlayer = player,
 			attackerRoot = rootPart,
-			damage = damage,
+			damage = scaledDamage,
 			knockback = knockback,
 			upwardKnockback = upwardKnockback,
 			isFinisher = isFinisher,
@@ -1647,6 +1676,9 @@ local function performMeleeHitbox(
 			breaksGuard = breaksGuard,
 			sourceType = "Taijutsu",
 		})
+		if didHit then
+			PlayerDataService.AddMastery(player, masteryKey, if isFinisher then 18 else 12)
+		end
 	end
 end
 
@@ -1951,14 +1983,19 @@ RunService.Heartbeat:Connect(function(dt: number)
 			if isValidHumanoid and targetModel and targetHum and targetRoot and targetRoot:IsA("BasePart") then
 				local targetPlayer = Players:GetPlayerFromCharacter(targetModel)
 				local _, _, ownerRoot = getAliveCharacter(proj.owner)
-				applyIncomingHit({
+				local masteryKey = "Shuriken"
+				local profile = PlayerDataService.GetProfile(proj.owner)
+				local masteryLevel = if profile then G1Config.GetMasteryLevel(profile.RPG.Mastery[masteryKey] or 0) else 0
+				local classBonus = if profile and profile.Progression.StarterClass == "Armamento" then 0.05 else 0
+				local scaledDamage = math.round(proj.damage * (1 + masteryLevel * 0.02 + classBonus))
+				local didHit = applyIncomingHit({
 					targetModel = targetModel,
 					targetHum = targetHum,
 					targetRoot = targetRoot,
 					targetPlayer = targetPlayer,
 					attackerPlayer = proj.owner,
 					attackerRoot = ownerRoot,
-					damage = proj.damage,
+					damage = scaledDamage,
 					knockback = proj.knockback,
 					upwardKnockback = proj.upwardKnockback,
 					isFinisher = false,
@@ -1968,6 +2005,9 @@ RunService.Heartbeat:Connect(function(dt: number)
 					pushDir = getHorizontalUnit(proj.direction),
 					sourceType = "Shuriken",
 				})
+				if didHit then
+					PlayerDataService.AddMastery(proj.owner, masteryKey, 10)
+				end
 				combatVFXRemote:FireAllClients("ShurikenHit", hit.Position, hit.Normal, true, proj.id)
 			else
 				local targetPart, centerPos = findShurikenTargetCenter(hit.Instance)
@@ -1976,6 +2016,7 @@ RunService.Heartbeat:Connect(function(dt: number)
 					local isBullseye = distFromCenter <= 0.9
 					local scoreText = isBullseye and "NA MOSCA! +100" or "ALVO! +50"
 					combatVFXRemote:FireAllClients("ShurikenTargetHit", hit.Position, isBullseye, scoreText)
+					PlayerDataService.AddMissionProgress(proj.owner, "G2_ShurikenTargets", 1)
 
 					local origColorAttr = targetPart:GetAttribute("_OrigTargetColor")
 					local origColor: Color3 = if typeof(origColorAttr) == "Color3" then origColorAttr else targetPart.Color

@@ -21,6 +21,47 @@ export type Progression = {
 	Rank: string,
 	Clan: string,
 	Element: string,
+	MaxLevel: number,
+	ShinobiRank: string,
+	StarterClass: string,
+	StatPoints: number,
+	UnlockedElements: { string },
+}
+
+export type NinjaStats = {
+	Ninjutsu: number,
+	Taijutsu: number,
+	Chakra: number,
+	Agilidade: number,
+	Vitalidade: number,
+}
+
+export type RPG = {
+	Stats: NinjaStats,
+	Mastery: { [string]: number },
+	PityCounters: { [string]: number },
+	Titles: { string },
+	EquippedTitle: string,
+	EquippedTrunfo: string,
+	UnlockedTrunfos: { string },
+	LineageStage: number,
+	ActiveGenetic: string,
+	ChuninUnlocked: boolean,
+	JoninUnlocked: boolean,
+	AnbuUnlocked: boolean,
+	Tier4Unlocked: boolean,
+	EquipUpgrades: { [string]: number },
+	BossItems: { [string]: number },
+	EquippedBijuu: string,
+	UnlockedBijuus: { string },
+	MissionProgress: { [string]: number },
+	CompletedMissions: { string },
+}
+
+export type InventoryData = {
+	OwnedEquipables: { [string]: boolean },
+	Equipped: { [string]: string },
+	Consumables: { [string]: number },
 }
 
 export type Customization = CharacterCustomizationConfig.CustomizationProfile
@@ -36,9 +77,11 @@ export type PlayerProfile = {
 	Progression: Progression,
 	Customization: Customization,
 	Combat: Combat,
+	RPG: RPG,
+	Inventory: InventoryData,
 }
 
-local CURRENT_VERSION = 1
+local CURRENT_VERSION = 3
 
 local DEFAULT_LEVEL = 1
 local DEFAULT_XP = 0
@@ -46,6 +89,8 @@ local DEFAULT_RYO = 100
 local DEFAULT_RANK = "Estudante"
 local DEFAULT_CLAN = "Sem Clã"
 local DEFAULT_ELEMENT = "Nenhum"
+local MAX_LEVEL = 300
+local DEFAULT_STARTER_CLASS = "Nenhuma"
 
 local MAX_STRING_LENGTH = 64
 local MAX_JUTSU_LIST_SIZE = 128
@@ -55,6 +100,7 @@ local MAX_SAFE_INTEGER = 1_000_000_000
 local ProfileSchema = {}
 
 ProfileSchema.CURRENT_VERSION = CURRENT_VERSION
+ProfileSchema.MAX_LEVEL = MAX_LEVEL
 
 --------------------------------------------------------------------------------
 -- Utilitários puros de validação e cópia profunda
@@ -157,11 +203,13 @@ end
 
 function ProfileSchema.GetRankForLevel(level: number): string
 	local safeLevel = if isFiniteNumber(level) then math.max(1, math.floor(level)) else 1
-	if safeLevel >= 50 then
+	if safeLevel >= 250 then
 		return "Kage"
-	elseif safeLevel >= 30 then
+	elseif safeLevel >= 180 then
+		return "ANBU / Sannin"
+	elseif safeLevel >= 130 then
 		return "Jonin"
-	elseif safeLevel >= 15 then
+	elseif safeLevel >= 60 then
 		return "Chunin"
 	elseif safeLevel >= 5 then
 		return "Genin"
@@ -217,12 +265,52 @@ function ProfileSchema.CreateDefaultProfile(): PlayerProfile
 			Rank = DEFAULT_RANK,
 			Clan = DEFAULT_CLAN,
 			Element = DEFAULT_ELEMENT,
+			MaxLevel = MAX_LEVEL,
+			ShinobiRank = DEFAULT_RANK,
+			StarterClass = DEFAULT_STARTER_CLASS,
+			StatPoints = 5,
+			UnlockedElements = {},
 		},
 		Customization = ProfileSchema.SanitizeCustomization(CharacterCustomizationConfig.DefaultProfile),
 		Combat = {
 			UnlockedJutsus = {},
 			EquippedJutsus = {},
 			DummiesDefeated = 0,
+		},
+		RPG = {
+			Stats = {
+				Ninjutsu = 5,
+				Taijutsu = 5,
+				Chakra = 5,
+				Agilidade = 5,
+				Vitalidade = 5,
+			},
+			Mastery = {},
+			PityCounters = {},
+			Titles = {},
+			EquippedTitle = "Nenhum",
+			EquippedTrunfo = "Nenhum",
+			UnlockedTrunfos = {},
+			LineageStage = 0,
+			ActiveGenetic = "None",
+			ChuninUnlocked = false,
+			JoninUnlocked = false,
+			AnbuUnlocked = false,
+			Tier4Unlocked = false,
+			EquipUpgrades = {},
+			BossItems = {},
+			EquippedBijuu = "Nenhuma",
+			UnlockedBijuus = {},
+			MissionProgress = {},
+			CompletedMissions = {},
+		},
+		Inventory = {
+			OwnedEquipables = {},
+			Equipped = {
+				Weapon = "EstiloFolha",
+				Throwable = "ShurikenPadrao",
+			},
+			Consumables = {},
 		},
 	}
 end
@@ -273,6 +361,65 @@ local MIGRATIONS: { [number]: MigrationFn } = {
 		local meta = doc.Meta :: { [any]: any }
 		meta.SchemaVersion = 1
 	end,
+	[1] = function(doc: { [any]: any })
+		local progression = if typeof(doc.Progression) == "table" then doc.Progression :: { [any]: any } else {}
+		doc.Progression = progression
+		progression.MaxLevel = MAX_LEVEL
+		progression.ShinobiRank = ProfileSchema.GetRankForLevel(
+			if isFiniteNumber(progression.Level) then progression.Level :: number else 1
+		)
+		progression.StarterClass = DEFAULT_STARTER_CLASS
+		progression.StatPoints = 5
+		progression.UnlockedElements = {}
+
+		doc.RPG = {
+			Stats = {
+				Ninjutsu = 5,
+				Taijutsu = 5,
+				Chakra = 5,
+				Agilidade = 5,
+				Vitalidade = 5,
+			},
+			Mastery = {},
+			PityCounters = {},
+			Titles = {},
+			EquippedTrunfo = "Nenhum",
+			MissionProgress = {},
+			CompletedMissions = {},
+		}
+		doc.Inventory = {
+			OwnedEquipables = {},
+			Equipped = {
+				Weapon = "EstiloFolha",
+				Throwable = "ShurikenPadrao",
+			},
+			Consumables = {},
+		}
+
+		local meta = if typeof(doc.Meta) == "table" then doc.Meta :: { [any]: any } else {}
+		doc.Meta = meta
+		meta.SchemaVersion = 2
+	end,
+	[2] = function(doc: { [any]: any })
+		local rpg = if typeof(doc.RPG) == "table" then doc.RPG :: { [any]: any } else {}
+		doc.RPG = rpg
+		rpg.EquippedTitle = rpg.EquippedTitle or "Nenhum"
+		rpg.UnlockedTrunfos = rpg.UnlockedTrunfos or {}
+		rpg.LineageStage = rpg.LineageStage or 0
+		rpg.ActiveGenetic = rpg.ActiveGenetic or "None"
+		rpg.ChuninUnlocked = rpg.ChuninUnlocked == true
+		rpg.JoninUnlocked = rpg.JoninUnlocked == true
+		rpg.AnbuUnlocked = rpg.AnbuUnlocked == true
+		rpg.Tier4Unlocked = rpg.Tier4Unlocked == true
+		rpg.EquipUpgrades = rpg.EquipUpgrades or {}
+		rpg.BossItems = rpg.BossItems or {}
+		rpg.EquippedBijuu = rpg.EquippedBijuu or "Nenhuma"
+		rpg.UnlockedBijuus = rpg.UnlockedBijuus or {}
+
+		local meta = if typeof(doc.Meta) == "table" then doc.Meta :: { [any]: any } else {}
+		doc.Meta = meta
+		meta.SchemaVersion = 3
+	end,
 }
 
 function ProfileSchema.MigrateAndSanitize(rawData: any): PlayerProfile
@@ -298,9 +445,93 @@ function ProfileSchema.MigrateAndSanitize(rawData: any): PlayerProfile
 	local metaSrc = if typeof(working.Meta) == "table" then working.Meta :: { [any]: any } else {}
 	local progSrc = if typeof(working.Progression) == "table" then working.Progression :: { [any]: any } else {}
 	local combatSrc = if typeof(working.Combat) == "table" then working.Combat :: { [any]: any } else {}
+	local rpgSrc = if typeof(working.RPG) == "table" then working.RPG :: { [any]: any } else {}
+	local statsSrc = if typeof(rpgSrc.Stats) == "table" then rpgSrc.Stats :: { [any]: any } else {}
+	local invSrc = if typeof(working.Inventory) == "table" then working.Inventory :: { [any]: any } else {}
 
 	local level = sanitizeNonNegativeInt(progSrc.Level, DEFAULT_LEVEL, 1)
+	level = math.min(level, MAX_LEVEL)
 	local finalVersion = if version > CURRENT_VERSION then version else CURRENT_VERSION
+	local rank = ProfileSchema.GetRankForLevel(level)
+
+	local function sanitizeStat(key: string): number
+		return sanitizeNonNegativeInt(statsSrc[key], 5, 0)
+	end
+
+	local mastery: { [string]: number } = {}
+	if typeof(rpgSrc.Mastery) == "table" then
+		for key, value in rpgSrc.Mastery do
+			if typeof(key) == "string" and isFiniteNumber(value) then
+				mastery[key] = sanitizeNonNegativeInt(value, 0, 0)
+			end
+		end
+	end
+
+	local pity: { [string]: number } = {}
+	if typeof(rpgSrc.PityCounters) == "table" then
+		for key, value in rpgSrc.PityCounters do
+			if typeof(key) == "string" and isFiniteNumber(value) then
+				pity[key] = sanitizeNonNegativeInt(value, 0, 0)
+			end
+		end
+	end
+
+	local missionProgress: { [string]: number } = {}
+	if typeof(rpgSrc.MissionProgress) == "table" then
+		for key, value in rpgSrc.MissionProgress do
+			if typeof(key) == "string" and isFiniteNumber(value) then
+				missionProgress[key] = sanitizeNonNegativeInt(value, 0, 0)
+			end
+		end
+	end
+
+	local ownedEquipables: { [string]: boolean } = {}
+	if typeof(invSrc.OwnedEquipables) == "table" then
+		for key, value in invSrc.OwnedEquipables do
+			if typeof(key) == "string" and value == true then
+				ownedEquipables[key] = true
+			end
+		end
+	end
+
+	local equipped: { [string]: string } = {
+		Weapon = "EstiloFolha",
+		Throwable = "ShurikenPadrao",
+	}
+	if typeof(invSrc.Equipped) == "table" then
+		for key, value in invSrc.Equipped do
+			if typeof(key) == "string" and typeof(value) == "string" and value ~= "" then
+				equipped[key] = value
+			end
+		end
+	end
+
+	local consumables: { [string]: number } = {}
+	if typeof(invSrc.Consumables) == "table" then
+		for key, value in invSrc.Consumables do
+			if typeof(key) == "string" and isFiniteNumber(value) then
+				consumables[key] = sanitizeNonNegativeInt(value, 0, 0)
+			end
+		end
+	end
+
+	local equipUpgrades: { [string]: number } = {}
+	if typeof(rpgSrc.EquipUpgrades) == "table" then
+		for key, value in rpgSrc.EquipUpgrades do
+			if typeof(key) == "string" and isFiniteNumber(value) then
+				equipUpgrades[key] = math.clamp(sanitizeNonNegativeInt(value, 0, 0), 0, 10)
+			end
+		end
+	end
+
+	local bossItems: { [string]: number } = {}
+	if typeof(rpgSrc.BossItems) == "table" then
+		for key, value in rpgSrc.BossItems do
+			if typeof(key) == "string" and isFiniteNumber(value) then
+				bossItems[key] = sanitizeNonNegativeInt(value, 0, 0)
+			end
+		end
+	end
 
 	local sanitized: PlayerProfile = {
 		Meta = {
@@ -313,15 +544,52 @@ function ProfileSchema.MigrateAndSanitize(rawData: any): PlayerProfile
 			Level = level,
 			XP = sanitizeNonNegativeInt(progSrc.XP, DEFAULT_XP, 0),
 			Ryo = sanitizeNonNegativeInt(progSrc.Ryo, DEFAULT_RYO, 0),
-			Rank = ProfileSchema.GetRankForLevel(level),
+			Rank = rank,
 			Clan = sanitizeString(progSrc.Clan, DEFAULT_CLAN),
 			Element = sanitizeString(progSrc.Element, DEFAULT_ELEMENT),
+			MaxLevel = MAX_LEVEL,
+			ShinobiRank = rank,
+			StarterClass = sanitizeString(progSrc.StarterClass, DEFAULT_STARTER_CLASS),
+			StatPoints = sanitizeNonNegativeInt(progSrc.StatPoints, 5, 0),
+			UnlockedElements = sanitizeStringArray(progSrc.UnlockedElements, 16),
 		},
 		Customization = ProfileSchema.SanitizeCustomization(working.Customization),
 		Combat = {
 			UnlockedJutsus = sanitizeStringArray(combatSrc.UnlockedJutsus, MAX_JUTSU_LIST_SIZE),
 			EquippedJutsus = sanitizeStringArray(combatSrc.EquippedJutsus, MAX_EQUIPPED_JUTSUS),
 			DummiesDefeated = sanitizeNonNegativeInt(combatSrc.DummiesDefeated, 0, 0),
+		},
+		RPG = {
+			Stats = {
+				Ninjutsu = sanitizeStat("Ninjutsu"),
+				Taijutsu = sanitizeStat("Taijutsu"),
+				Chakra = sanitizeStat("Chakra"),
+				Agilidade = sanitizeStat("Agilidade"),
+				Vitalidade = sanitizeStat("Vitalidade"),
+			},
+			Mastery = mastery,
+			PityCounters = pity,
+			Titles = sanitizeStringArray(rpgSrc.Titles, 64),
+			EquippedTitle = sanitizeString(rpgSrc.EquippedTitle, "Nenhum"),
+			EquippedTrunfo = sanitizeString(rpgSrc.EquippedTrunfo, "Nenhum"),
+			UnlockedTrunfos = sanitizeStringArray(rpgSrc.UnlockedTrunfos, 32),
+			LineageStage = math.clamp(sanitizeNonNegativeInt(rpgSrc.LineageStage, 0, 0), 0, 4),
+			ActiveGenetic = sanitizeString(rpgSrc.ActiveGenetic, "None"),
+			ChuninUnlocked = rpgSrc.ChuninUnlocked == true,
+			JoninUnlocked = rpgSrc.JoninUnlocked == true,
+			AnbuUnlocked = rpgSrc.AnbuUnlocked == true,
+			Tier4Unlocked = rpgSrc.Tier4Unlocked == true,
+			EquipUpgrades = equipUpgrades,
+			BossItems = bossItems,
+			EquippedBijuu = sanitizeString(rpgSrc.EquippedBijuu, "Nenhuma"),
+			UnlockedBijuus = sanitizeStringArray(rpgSrc.UnlockedBijuus, 12),
+			MissionProgress = missionProgress,
+			CompletedMissions = sanitizeStringArray(rpgSrc.CompletedMissions, 64),
+		},
+		Inventory = {
+			OwnedEquipables = ownedEquipables,
+			Equipped = equipped,
+			Consumables = consumables,
 		},
 	}
 

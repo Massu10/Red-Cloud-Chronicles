@@ -115,9 +115,13 @@ local COMMANDS_LIST = {
 	{ key = "C + Espaço", desc = "Super Salto Carregado com Chakra" },
 	{ key = "F", desc = "Ligar/Desligar Chakra nos Pés (paredes, água, bônus de corrida/pulo)" },
 	{ key = "V", desc = "Câmera (1ª Pessoa / 4 níveis de zoom)" },
+	{ key = "Arrastar LMB", desc = "Girar câmera livremente sem ativar Defesa" },
+	{ key = "M", desc = "Abrir/Fechar Mapa Completo do Mundo" },
+	{ key = "K", desc = "Progressão, Exames, Forja, Bijūs & Social (Party/Duelo)" },
+	{ key = "T", desc = "Ativar Trunfo (4º Eixo: Invocação / Modo / Estilo)" },
 	{ key = "Tab / MMB", desc = "Lock-on (Travar câmera no alvo)" },
-	{ key = "E", desc = "Alternar Modo do Dummy (perto do boneco)" },
-	{ key = "I", desc = "Abrir/Fechar Inventário & Loadout" },
+	{ key = "E", desc = "Interagir (Sensei / Alternar Modo do Dummy)" },
+	{ key = "I", desc = "Abrir/Fechar Inventário, Status & Loadout" },
 	{ key = "P", desc = "Menu de Pausa / Teleportes / Configurações" },
 }
 
@@ -1153,7 +1157,7 @@ local debugPanel = Instance.new("Frame")
 debugPanel.Name = "DebugPanel"
 debugPanel.AnchorPoint = Vector2.new(1, 0.5)
 debugPanel.Position = UDim2.new(1, -24, 0.5, 0)
-debugPanel.Size = UDim2.fromOffset(290, 232)
+debugPanel.Size = UDim2.fromOffset(290, 288)
 debugPanel.BackgroundColor3 = COLORS.PanelBg
 debugPanel.BackgroundTransparency = 0.06
 debugPanel.BorderSizePixel = 0
@@ -1228,6 +1232,7 @@ end
 local dbgRefillBtn = createDebugActionButton(1, "Encher Vida / Chakra / Stamina", COLORS.Success)
 local dbgResetDummiesBtn = createDebugActionButton(2, "Resetar Dummies", COLORS.ChakraCyan)
 local dbgDayNightBtn = createDebugActionButton(3, "Alternar Dia / Noite", COLORS.Gold)
+local dbgResetProfileBtn = createDebugActionButton(4, "Zerar Meu Perfil (Nv. 1)", COLORS.Danger)
 
 -- ============================================================================
 -- 6. TOAST DE AVISOS (LOJA / QOL / DEBUG)
@@ -1633,6 +1638,29 @@ table.insert(connections, dbgDayNightBtn.Activated:Connect(function()
 		debugRemote:FireServer("ToggleDayNight")
 		showNotice("Horário Dia / Noite alternado!", COLORS.Gold)
 	end
+end))
+
+local resetProfileConfirmUntil = 0
+table.insert(connections, dbgResetProfileBtn.Activated:Connect(function()
+	if not (isDebugAuthorized() and debugRemote) then
+		return
+	end
+	local now = os.clock()
+	if now > resetProfileConfirmUntil then
+		resetProfileConfirmUntil = now + 4.0
+		dbgResetProfileBtn.Text = "Confirmar: Zerar Save?"
+		showNotice("Clique novamente em até 4s para zerar seu perfil!", COLORS.Danger)
+		task.delay(4.0, function()
+			if os.clock() >= resetProfileConfirmUntil then
+				dbgResetProfileBtn.Text = "Zerar Meu Perfil (Nv. 1)"
+			end
+		end)
+		return
+	end
+	resetProfileConfirmUntil = 0
+	dbgResetProfileBtn.Text = "Zerar Meu Perfil (Nv. 1)"
+	debugRemote:FireServer("ResetPlayerProfile")
+	showNotice("Perfil zerado para Nível 1 e salvo no DataStore!", COLORS.Success)
 end))
 
 table.insert(connections, localPlayer:GetAttributeChangedSignal("IsDebugAuthorized"):Connect(function()

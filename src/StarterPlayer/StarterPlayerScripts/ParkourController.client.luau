@@ -443,6 +443,13 @@ local function finishRun()
 	end
 
 	playSound("ParkourFinish")
+	task.spawn(function()
+		local remotes = ReplicatedStorage:FindFirstChild("Remotes") or ReplicatedStorage:WaitForChild("Remotes", 10)
+		local remote = remotes and remotes:FindFirstChild("G2Action")
+		if remote and remote:IsA("RemoteEvent") then
+			remote:FireServer("AddProgress", "G2_ParkourFinish")
+		end
+	end)
 	restoreAllRings()
 	syncGuiVisibility()
 

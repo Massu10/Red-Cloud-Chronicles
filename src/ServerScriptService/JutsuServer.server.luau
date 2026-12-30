@@ -11,11 +11,19 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local ServerScriptService = game:GetService("ServerScriptService")
 
 local CombatConfig = require(ReplicatedStorage:WaitForChild("CombatConfig"))
 local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
 local JutsuConfig = require(SharedFolder:WaitForChild("JutsuConfig"))
 local RemotesRegistry = require(SharedFolder:WaitForChild("RemotesRegistry"))
+local CoreFolder = ServerScriptService:WaitForChild("Core")
+local PlayerDataService = require(CoreFolder:WaitForChild("PlayerDataService"))
+local G1Config = require(SharedFolder:WaitForChild("G1Config"))
+local G2Config = require(SharedFolder:WaitForChild("G2Config"))
+local EndgameConfig = require(SharedFolder:WaitForChild("EndgameConfig"))
+
+local globalBannerRemote = RemotesRegistry.GetOrCreateRemoteEvent(EndgameConfig.GlobalBannerRemoteName)
 
 --------------------------------------------------------------------------------
 -- RemoteEvents via RemotesRegistry
@@ -64,6 +72,28 @@ teleportOverlapParams.RespectCanCollide = true
 local areaOverlapParams = OverlapParams.new()
 areaOverlapParams.FilterType = Enum.RaycastFilterType.Exclude
 
+local function getJutsuModifiers(player: Player, jutsu: any): (number, number, number)
+	local profile = PlayerDataService.GetProfile(player)
+	if not profile then
+		return 1, 1, 1
+	end
+	local key = tostring(jutsu.Element or "Jutsu")
+	local masteryLevel = G1Config.GetMasteryLevel(profile.RPG.Mastery[key] or 0)
+	local ninjutsuBonus = math.max(0, profile.RPG.Stats.Ninjutsu - 5) * 0.01
+	local equipmentAttr = player:GetAttribute("EquipmentBonusNinjutsu")
+	local equipmentBonus = if typeof(equipmentAttr) == "number" then equipmentAttr * 0.01 else 0
+	local classBonus = if profile.Progression.StarterClass == "Ninjutsu" then 0.05 else 0
+	local damageMultiplier = 1 + masteryLevel * 0.02 + ninjutsuBonus + equipmentBonus + classBonus
+	local costMultiplier = math.max(0.8, 1 - masteryLevel * 0.02 - ninjutsuBonus * 0.5 - equipmentBonus * 0.5 - classBonus)
+	local cooldownMultiplier = math.max(0.82, 1 - masteryLevel * 0.015)
+	return damageMultiplier, costMultiplier, cooldownMultiplier
+end
+
+local function getJutsuDamage(player: Player, jutsu: any): number
+	local damageMultiplier, _, _ = getJutsuModifiers(player, jutsu)
+	return math.round(jutsu.Damage * damageMultiplier)
+end
+
 --------------------------------------------------------------------------------
 -- Tipos e estado por jogador
 --------------------------------------------------------------------------------
@@ -86,6 +116,7 @@ type ActiveKatonProjectile = {
 	id: number,
 	owner: Player,
 	ownerCharacter: Model,
+	element: string,
 	position: Vector3,
 	direction: Vector3,
 	speed: number,
@@ -207,6 +238,36 @@ local function getCombatLockRemaining(player: Player, state: PlayerJutsuState): 
 	return math.max(0, JutsuConfig.CombatLockDuration - (os.clock() - state.lastCombatTime))
 end
 
+local function isGeneralJutsuUnlocked(player: Player): boolean
+	local profile = PlayerDataService.GetProfile(player)
+	if not profile then
+		return false
+	end
+	return profile.Progression.StarterClass ~= "Nenhuma" or profile.Progression.Level >= 5
+end
+
+local function isJutsuAllowedForPlayer(player: Player, state: PlayerJutsuState, jutsuId: string): boolean
+	if not JutsuConfig.IsJutsuAllowedForLoadout(jutsuId, state.element1, state.element2, state.genetic) then
+		return false
+	end
+	local jutsu = JutsuConfig.Jutsus[jutsuId]
+	if jutsu and jutsu.Element == "General" then
+		return isGeneralJutsuUnlocked(player)
+	end
+	return true
+end
+
+local function getPoolForPlayer(player: Player, state: PlayerJutsuState): { string }
+	local rawPool = JutsuConfig.GetPoolForLoadout(state.element1, state.element2, state.genetic)
+	local filtered: { string } = {}
+	for _, jutsuId in rawPool do
+		if isJutsuAllowedForPlayer(player, state, jutsuId) then
+			table.insert(filtered, jutsuId)
+		end
+	end
+	return filtered
+end
+
 local function sendLoadoutSync(player: Player, state: PlayerJutsuState)
 	syncLoadoutAttributes(player, state)
 	loadoutRemote:FireClient(player, "Sync", {
@@ -214,14 +275,14 @@ local function sendLoadoutSync(player: Player, state: PlayerJutsuState)
 		element2 = state.element2,
 		genetic = state.genetic,
 		slots = table.clone(state.slots),
-		pool = JutsuConfig.GetPoolForLoadout(state.element1, state.element2, state.genetic),
+		pool = getPoolForPlayer(player, state),
 		cooldownEnds = table.clone(state.cooldownEnds),
 		combatLockRemaining = getCombatLockRemaining(player, state),
 	})
 end
 
-local function reconcileAndAutofillSlots(state: PlayerJutsuState)
-	local pool = JutsuConfig.GetPoolForLoadout(state.element1, state.element2, state.genetic)
+local function reconcileAndAutofillSlots(player: Player, state: PlayerJutsuState)
+	local pool = getPoolForPlayer(player, state)
 	local allowedSet: { [string]: boolean } = {}
 	for _, jutsuId in pool do
 		allowedSet[jutsuId] = true
@@ -296,6 +357,18 @@ local function applyJutsuHit(
 	end
 
 	local targetPlayer = Players:GetPlayerFromCharacter(targetModel)
+	if targetPlayer then
+		local isDuel = attacker:GetAttribute("DuelOpponentUserId") == targetPlayer.UserId
+			and targetPlayer:GetAttribute("DuelOpponentUserId") == attacker.UserId
+		if not isDuel then
+			local _, _, attackerRoot = getAliveCharacter(attacker)
+			local targetSafe = G2Config.IsInSafeZone(targetRoot.Position)
+			local attackerSafe = attackerRoot and G2Config.IsInSafeZone(attackerRoot.Position) or false
+			if targetSafe or attackerSafe then
+				return
+			end
+		end
+	end
 	if damage > 0 then
 		targetHum:TakeDamage(damage)
 		if targetPlayer then
@@ -499,12 +572,36 @@ local function explodeKatonProjectile(proj: ActiveKatonProjectile, explosionPos:
 		end
 
 		local pushDir = getHorizontalUnit(targetRoot.Position - explosionPos, proj.direction)
+		local finalDamage = proj.damage
+		local nowSec = os.clock()
+		local prevElem = targetModel:GetAttribute("LastElementHit")
+		local prevTime = targetModel:GetAttribute("LastElementHitTime")
+		if typeof(prevElem) == "string" and typeof(prevTime) == "number" and (nowSec - prevTime) <= 6.0 then
+			local reaction = EndgameConfig.FindElementalReaction(prevElem, proj.element)
+			if reaction then
+				finalDamage = math.round(finalDamage * reaction.BonusMultiplier)
+				targetModel:SetAttribute("LastElementHit", "")
+				targetModel:SetAttribute("LastElementHitTime", 0)
+				globalBannerRemote:FireClient(proj.owner, {
+					Title = "REAÇÃO ELEMENTAL: " .. reaction.Name,
+					Subtitle = reaction.EffectText,
+					Color = reaction.Color,
+				})
+			else
+				targetModel:SetAttribute("LastElementHit", proj.element)
+				targetModel:SetAttribute("LastElementHitTime", nowSec)
+			end
+		else
+			targetModel:SetAttribute("LastElementHit", proj.element)
+			targetModel:SetAttribute("LastElementHitTime", nowSec)
+		end
+
 		applyJutsuHit(
 			proj.owner,
 			targetModel,
 			targetHum,
 			targetRoot,
-			proj.damage,
+			finalDamage,
 			pushDir,
 			proj.knockback,
 			proj.upwardKnockback,
@@ -567,12 +664,13 @@ local function executeKatonGoukakyuu(
 		id = projId,
 		owner = player,
 		ownerCharacter = character,
+		element = jutsu.Element,
 		position = muzzleOrigin + muzzleOffset,
 		direction = aimDir,
 		speed = speed,
 		distanceTraveled = 0,
 		maxRange = range,
-		damage = jutsu.Damage,
+		damage = getJutsuDamage(player, jutsu),
 		radius = radius,
 		knockback = knockback,
 		upwardKnockback = upward,
@@ -782,7 +880,31 @@ local function executeFutonReppushou(
 			continue
 		end
 
-		applyJutsuHit(player, targetModel, targetHum, targetRoot, jutsu.Damage, flatAim, knockback, upward, true)
+		local finalDmg = getJutsuDamage(player, jutsu)
+		local nowSec = os.clock()
+		local prevElem = targetModel:GetAttribute("LastElementHit")
+		local prevTime = targetModel:GetAttribute("LastElementHitTime")
+		if typeof(prevElem) == "string" and typeof(prevTime) == "number" and (nowSec - prevTime) <= 6.0 then
+			local reaction = EndgameConfig.FindElementalReaction(prevElem, jutsu.Element)
+			if reaction then
+				finalDmg = math.round(finalDmg * reaction.BonusMultiplier)
+				targetModel:SetAttribute("LastElementHit", "")
+				targetModel:SetAttribute("LastElementHitTime", 0)
+				globalBannerRemote:FireClient(player, {
+					Title = "REAÇÃO ELEMENTAL: " .. reaction.Name,
+					Subtitle = reaction.EffectText,
+					Color = reaction.Color,
+				})
+			else
+				targetModel:SetAttribute("LastElementHit", jutsu.Element)
+				targetModel:SetAttribute("LastElementHitTime", nowSec)
+			end
+		else
+			targetModel:SetAttribute("LastElementHit", jutsu.Element)
+			targetModel:SetAttribute("LastElementHitTime", nowSec)
+		end
+
+		applyJutsuHit(player, targetModel, targetHum, targetRoot, finalDmg, flatAim, knockback, upward, true)
 	end
 
 	jutsuVFXRemote:FireAllClients("FutonReppushou", origin, flatAim, range)
@@ -844,7 +966,7 @@ local function executeHyugaByakugan(
 		end
 
 		local pushDir = getHorizontalUnit(horizDelta, rootPart.CFrame.LookVector)
-		applyJutsuHit(player, targetModel, targetHum, targetRoot, jutsu.Damage, pushDir, knockback, upward, true)
+		applyJutsuHit(player, targetModel, targetHum, targetRoot, getJutsuDamage(player, jutsu), pushDir, knockback, upward, true)
 	end
 
 	jutsuVFXRemote:FireAllClients("HyugaByakugan", origin, radius, player)
@@ -858,18 +980,33 @@ local function executeJutsuEffect(
 	aimDir: Vector3,
 	jutsu: JutsuConfig.JutsuEntry
 )
-	if jutsu.Id == "KatonGoukakyuu" then
+	if jutsu.Category == "ProjectileAoE" then
 		executeKatonGoukakyuu(player, character, rootPart, aimDir, jutsu)
 	elseif jutsu.Id == "DotonDoryuheki" then
 		executeDotonDoryuheki(player, character, humanoid, rootPart, aimDir, jutsu)
 	elseif jutsu.Id == "ShunshinAprimorado" then
 		executeShunshinAprimorado(player, character, humanoid, rootPart, aimDir, jutsu)
-	elseif jutsu.Id == "FutonReppushou" then
+	elseif jutsu.Category == "Control" then
 		executeFutonReppushou(player, character, rootPart, aimDir, jutsu)
 	elseif jutsu.Id == "UchihaSharingan" then
 		executeUchihaSharingan(player, jutsu)
 	elseif jutsu.Id == "HyugaByakugan" then
 		executeHyugaByakugan(player, character, rootPart, jutsu)
+	elseif jutsu.Id == "YotonPalmaMistica" then
+		local healAmt = math.round(humanoid.MaxHealth * 0.25)
+		humanoid.Health = math.min(humanoid.MaxHealth, humanoid.Health + healAmt)
+		local partyId = player:GetAttribute("PartyId")
+		if typeof(partyId) == "string" and partyId ~= "" then
+			for _, other in Players:GetPlayers() do
+				if other ~= player and other:GetAttribute("PartyId") == partyId then
+					local _, oHum, oRoot = getAliveCharacter(other)
+					if oHum and oRoot and (oRoot.Position - rootPart.Position).Magnitude <= 32 then
+						oHum.Health = math.min(oHum.MaxHealth, oHum.Health + math.round(oHum.MaxHealth * 0.18))
+					end
+				end
+			end
+		end
+		jutsuVFXRemote:FireAllClients("HyugaByakugan", rootPart.Position, 10, player)
 	end
 end
 
@@ -962,11 +1099,60 @@ local function onPlayerAdded(player: Player)
 		connections = {},
 		charConnections = {},
 	}
-	reconcileAndAutofillSlots(state)
+	reconcileAndAutofillSlots(player, state)
 	playerStates[player] = state
 
 	player:SetAttribute("IsCastingJutsu", false)
 	player:SetAttribute("SharinganActiveUntil", 0)
+
+	local function syncFromProfile()
+		local profile = PlayerDataService.GetProfile(player)
+		if not profile or playerStates[player] ~= state then
+			return
+		end
+		local unlocked = profile.Progression.UnlockedElements
+		if #unlocked == 0 then
+			state.element1 = "Nenhum"
+			state.element2 = "Nenhum"
+		else
+			local primary = profile.Progression.Element
+			if primary == "Nenhum" or not table.find(unlocked, primary) then
+				primary = unlocked[1]
+			end
+			state.element1 = primary
+			if profile.RPG.ChuninUnlocked then
+				if state.element2 == "Nenhum" or state.element2 == state.element1 or not table.find(unlocked, state.element2) then
+					state.element2 = "Nenhum"
+					for _, elemId in unlocked do
+						if elemId ~= state.element1 then
+							state.element2 = elemId
+							break
+						end
+					end
+				end
+			else
+				state.element2 = "Nenhum"
+			end
+		end
+		if profile.RPG.LineageStage >= 1 and profile.RPG.ActiveGenetic ~= "None" then
+			state.genetic = profile.RPG.ActiveGenetic
+		else
+			state.genetic = "None"
+		end
+		reconcileAndAutofillSlots(player, state)
+		sendLoadoutSync(player, state)
+	end
+
+	task.spawn(function()
+		local profile = PlayerDataService.WaitForProfile(player, 10)
+		if profile and playerStates[player] == state then
+			syncFromProfile()
+		end
+	end)
+
+	for _, attrName in { "StarterClass", "Element", "UnlockedElementsJson", "Level", "ChuninUnlocked", "ActiveGenetic", "LineageStage" } do
+		table.insert(state.connections, player:GetAttributeChangedSignal(attrName):Connect(syncFromProfile))
+	end
 
 	table.insert(state.connections, player:GetAttributeChangedSignal("IsAttacking"):Connect(function()
 		if player:GetAttribute("IsAttacking") == true then
@@ -1049,11 +1235,41 @@ loadoutRemote.OnServerEvent:Connect(function(player: Player, action: any, arg1: 
 		if not JutsuConfig.Genetics[genetic] then
 			return
 		end
+		local profile = PlayerDataService.GetProfile(player)
+		if not profile then
+			loadoutRemote:FireClient(player, "Notice", "Perfil ainda não carregado!")
+			return
+		end
+		if genetic ~= "None" then
+			if profile.RPG.LineageStage < 1 or profile.RPG.ActiveGenetic ~= genetic then
+				loadoutRemote:FireClient(player, "Notice", "Desperte sua Linhagem (Nv. 90+) para usar Genética!")
+				return
+			end
+		end
+		if element2 ~= "Nenhum" and not profile.RPG.ChuninUnlocked then
+			loadoutRemote:FireClient(player, "Notice", "Conclua o Exame Chūnin (Nv. 60) para usar o 2º Elemento!")
+			return
+		end
+		local function isElementUnlocked(id: string): boolean
+			if id == "Nenhum" then
+				return true
+			end
+			for _, unlocked in profile.Progression.UnlockedElements do
+				if unlocked == id then
+					return true
+				end
+			end
+			return false
+		end
+		if not isElementUnlocked(element1) or not isElementUnlocked(element2) then
+			loadoutRemote:FireClient(player, "Notice", "Elemento bloqueado. Complete o Exame de Afinidade (Nv. 15)!")
+			return
+		end
 
 		state.element1 = element1
 		state.element2 = element2
 		state.genetic = genetic
-		reconcileAndAutofillSlots(state)
+		reconcileAndAutofillSlots(player, state)
 		sendLoadoutSync(player, state)
 	elseif action == "AssignSlot" then
 		if getCombatLockRemaining(player, state) > 0 then
@@ -1075,7 +1291,7 @@ loadoutRemote.OnServerEvent:Connect(function(player: Player, action: any, arg1: 
 			return
 		end
 
-		if not JutsuConfig.IsJutsuAllowedForLoadout(jutsuId, state.element1, state.element2, state.genetic) then
+		if not isJutsuAllowedForPlayer(player, state, jutsuId) then
 			return
 		end
 
@@ -1138,7 +1354,7 @@ castJutsuRemote.OnServerEvent:Connect(function(player: Player, action: any, arg1
 	if not jutsuId or jutsuId == "" then
 		return
 	end
-	if not JutsuConfig.IsJutsuAllowedForLoadout(jutsuId, state.element1, state.element2, state.genetic) then
+	if not isJutsuAllowedForPlayer(player, state, jutsuId) then
 		return
 	end
 
@@ -1191,21 +1407,25 @@ castJutsuRemote.OnServerEvent:Connect(function(player: Player, action: any, arg1
 			jutsuVFXRemote:FireAllClients("CastCancelled", player)
 			return
 		end
-		if not JutsuConfig.IsJutsuAllowedForLoadout(jutsu.Id, state.element1, state.element2, state.genetic) then
+		if not isJutsuAllowedForPlayer(player, state, jutsu.Id) then
 			castJutsuRemote:FireClient(player, "CastCancelled", "LoadoutChanged")
 			jutsuVFXRemote:FireAllClients("CastCancelled", player)
 			return
 		end
 
 		local finishNow = workspace:GetServerTimeNow()
-		local newCooldownEnd = finishNow + jutsu.Cooldown
+		local _, costMultiplier, cooldownMultiplier = getJutsuModifiers(player, jutsu)
+		local castCooldown = math.max(0.5, jutsu.Cooldown * cooldownMultiplier)
+		local castCost = math.max(1, math.round(jutsu.ChakraCost * costMultiplier))
+		local newCooldownEnd = finishNow + castCooldown
 		state.cooldownEnds[jutsu.Id] = newCooldownEnd
 		markInCombat(state)
 
-		castJutsuRemote:FireClient(player, "SpendChakra", jutsu.ChakraCost)
-		castJutsuRemote:FireClient(player, "CastCooldown", slotKey, newCooldownEnd, jutsu.Cooldown)
+		castJutsuRemote:FireClient(player, "SpendChakra", castCost)
+		castJutsuRemote:FireClient(player, "CastCooldown", slotKey, newCooldownEnd, castCooldown)
 
 		executeJutsuEffect(player, curChar, curHum, curRoot, aimDir, jutsu)
+		PlayerDataService.AddMastery(player, tostring(jutsu.Element or "Jutsu"), 15)
 	end)
 end)
 

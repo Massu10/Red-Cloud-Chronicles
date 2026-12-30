@@ -13,23 +13,27 @@ local MovementConfig = {
 	ChargeChakraWalkSpeed = 0, -- Reduz a velocidade enquanto concentra chakra (C)
 
 	-- Pulo Aprimorado com Barra de Carga (Espaço) & Bônus com Chakra (F)
-	JumpPower = 58, -- Pulo rápido sem Chakra
-	ChakraJumpPower = 76, -- Pulo rápido com Chakra F ativo
+	JumpPower = 76, -- Pulo rápido sem Chakra (mais alto)
+	ChakraJumpPower = 98, -- Pulo rápido com Chakra F ativo
 	JumpChargeHoldThreshold = 0.16, -- Segurar Espaço >= 0.16s no chão inicia barra de carga
 	JumpChargeMaxTime = 0.95, -- Tempo até 100% da barra
-	JumpChargeMaxPower = 94, -- Pulo máximo carregado sem Chakra
-	ChakraJumpChargeMaxPower = 116, -- Pulo máximo carregado COM Chakra F ativo
+	JumpChargeMaxPower = 126, -- Pulo máximo carregado sem Chakra
+	ChakraJumpChargeMaxPower = 154, -- Pulo máximo carregado COM Chakra F ativo
 	ChakraJumpCost = 4, -- Custo leve de chakra no pulo com F
-	NinjaJumpPower = 82, -- Impulso vertical ao pular correndo
+	NinjaJumpPower = 106, -- Impulso vertical ao pular correndo
 	NinjaJumpHoldTime = 0.14, -- Segurar Espaço por este tempo aplica impulso extra
-	NinjaJumpHoldUpBoost = 20, -- Bônus vertical ao segurar Espaço no início do pulo
-	NinjaJumpForwardBoost = 14, -- Bônus horizontal para frente no Salto Ninja
+	NinjaJumpHoldUpBoost = 26, -- Bônus vertical ao segurar Espaço no início do pulo
+	NinjaJumpForwardBoost = 16, -- Bônus horizontal para frente no Salto Ninja
 	NinjaJumpChakraCost = 6, -- Chakra consumido no Salto Ninja
+
+	-- Queda mais lenta (hang-time shinobi)
+	FallGravityScale = 0.44, -- Reduz a gravidade efetiva na queda para ~44%
+	MaxFallSpeed = 56, -- Velocidade terminal suave na queda
 
 	-- Pulo Duplo (consome Stamina)
 	DoubleJumpStaminaCost = 14,
-	DoubleJumpUpSpeed = 76,
-	DoubleJumpForwardBoost = 13,
+	DoubleJumpUpSpeed = 98,
+	DoubleJumpForwardBoost = 15,
 	DoubleJumpMinAirTime = 0.14, -- Evita disparar no mesmo frame do primeiro pulo
 
 	-- Aterrissagem suave (poeira ao cair de alturas maiores)
@@ -78,8 +82,8 @@ local MovementConfig = {
 
 	-- Super Salto Carregado (C + Espaço)
 	SuperJumpChakraCost = 14,
-	SuperJumpUpSpeed = 108,
-	SuperJumpForwardBoost = 20,
+	SuperJumpUpSpeed = 142,
+	SuperJumpForwardBoost = 22,
 
 	-- Escalada em Paredes e Árvores (WallRun) & Wall Jump (consumo de Chakra reduzido pela metade)
 	WallCheckDistance = 3.2,
@@ -95,8 +99,8 @@ local MovementConfig = {
 	WallRunChakraDrainPerSecond = 5,
 	WallRunReenterCooldown = 0.22, -- Evita grudar instantaneamente na mesma parede após Wall Jump
 
-	WallJumpOutSpeed = 38, -- Impulso para longe da parede
-	WallJumpUpSpeed = 54, -- Impulso vertical do Wall Jump
+	WallJumpOutSpeed = 40, -- Impulso para longe da parede
+	WallJumpUpSpeed = 74, -- Impulso vertical do Wall Jump
 	WallJumpForwardBlend = 10, -- Influência horizontal extra da direção de movimento
 	WallJumpChakraCost = 2.5,
 	WallJumpStaminaCost = 8,

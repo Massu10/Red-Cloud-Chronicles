@@ -41,6 +41,11 @@ local localPlayer = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 local rng = Random.new()
 
+local SharedFolder = ReplicatedStorage:WaitForChild("Shared")
+local Spring = require(SharedFolder:WaitForChild("Spring"))
+local VfxKitRegistry = require(SharedFolder:WaitForChild("VfxKitRegistry"))
+local combatShakeSpring = Spring.newVector3(Vector3.zero, 0.55, 16)
+
 local SPARK_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds"
 local SMOKE_TEXTURE = "rbxasset://textures/particles/smoke_main.dds"
 
@@ -118,6 +123,7 @@ local guardBreakUntil = 0
 local lastGuardBreakTrigger = -100
 
 local activeAttackHitIndex = 0
+local activeAttackMode = "Light"
 local activeAttackStart = 0
 local activeAttackDuration = 0
 local lastCombatPoseActive = false
@@ -237,6 +243,7 @@ local function syncCombatAttributes()
 	localPlayer:SetAttribute("HeavyChargeAlpha", heavyChargeAlpha)
 	localPlayer:SetAttribute("IsAttacking", isAttacking)
 	localPlayer:SetAttribute("ActiveAttackHitIndex", activeAttackHitIndex)
+	localPlayer:SetAttribute("ActiveAttackMode", activeAttackMode)
 	localPlayer:SetAttribute("ActiveAttackStart", activeAttackStart)
 	localPlayer:SetAttribute("ActiveAttackDuration", activeAttackDuration)
 	localPlayer:SetAttribute("IsThrowingShuriken", isThrowingShuriken)
@@ -269,6 +276,11 @@ end
 
 local function addCameraShake(amount: number)
 	shakeIntensity = math.min(0.6, math.max(shakeIntensity, amount))
+	combatShakeSpring:Impulse(Vector3.new(
+		rng:NextNumber(-1, 1) * amount * 14,
+		rng:NextNumber(-1, 1) * amount * 14,
+		0
+	))
 end
 
 local function clearFinisherLunge()
@@ -1796,6 +1808,7 @@ local function tryAttack(mode: string)
 	shurikenAnimStart = 0
 	shurikenAnimDuration = 0
 	activeAttackHitIndex = hitCfg.AnimHitIndex or nextIdx
+	activeAttackMode = normalizedMode
 	activeAttackStart = now
 	activeAttackDuration = hitCfg.AnimDuration
 	syncCombatAttributes()
@@ -1908,6 +1921,7 @@ local function releaseHeavyCharge()
 	shurikenAnimStart = 0
 	shurikenAnimDuration = 0
 	activeAttackHitIndex = hc.AnimHitIndex
+	activeAttackMode = "HeavyRelease"
 	activeAttackStart = now
 	activeAttackDuration = hc.AnimDuration
 	syncCombatAttributes()
@@ -2139,19 +2153,16 @@ local function updateCombatCameraAndSpeed(dt: number)
 		end
 	end
 
-	if shakeIntensity > 0.004 then
+	local shakeOffset = combatShakeSpring:Update(clampedDt)
+	if shakeOffset.Magnitude > 0.002 then
 		if not camera then
 			camera = workspace.CurrentCamera
 		end
 		if camera then
-			local rx = rng:NextNumber(-1, 1) * shakeIntensity
-			local ry = rng:NextNumber(-1, 1) * shakeIntensity
-			camera.CFrame = camera.CFrame * CFrame.new(rx, ry, 0)
+			camera.CFrame = camera.CFrame * CFrame.new(shakeOffset.X, shakeOffset.Y, 0)
 		end
-		shakeIntensity = math.max(0, shakeIntensity - clampedDt * 2.2)
-	else
-		shakeIntensity = 0
 	end
+	shakeIntensity = math.max(0, shakeIntensity - clampedDt * 2.2)
 end
 
 --------------------------------------------------------------------------------
@@ -2298,6 +2309,10 @@ local function isPointerOverInteractiveGui(pos: Vector2): boolean
 	return false
 end
 
+local pendingLmbAttackSlot: number? = nil
+local pendingLmbPressPos = Vector2.zero
+local LMB_CLICK_DRAG_LIMIT = 6
+
 local function isMenuOpen(): boolean
 	return localPlayer:GetAttribute("IsMenuOpen") == true
 end
@@ -2321,12 +2336,25 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	end
 
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		local isLockedOn = localPlayer:GetAttribute("IsLockedOn") == true
 		if activeHotbarSlot == 1 then
-			tryAttack("Light")
+			if isLockedOn then
+				tryAttack("Light")
+			else
+				pendingLmbAttackSlot = 1
+				pendingLmbPressPos = Vector2.new(input.Position.X, input.Position.Y)
+			end
 		elseif activeHotbarSlot == 2 then
+			pendingLmbAttackSlot = nil
+			pendingLmbPressPos = Vector2.new(input.Position.X, input.Position.Y)
 			beginHeavyInput()
 		elseif activeHotbarSlot == 3 then
-			tryThrowShuriken()
+			if isLockedOn then
+				tryThrowShuriken()
+			else
+				pendingLmbAttackSlot = 3
+				pendingLmbPressPos = Vector2.new(input.Position.X, input.Position.Y)
+			end
 		end
 	elseif input.KeyCode == Enum.KeyCode.One then
 		selectHotbarSlot(1)
@@ -2339,6 +2367,7 @@ end)
 
 UserInputService.InputEnded:Connect(function(input: InputObject)
 	if isMenuOpen() then
+		pendingLmbAttackSlot = nil
 		stopBlocking()
 		cancelHeavyCharge(true)
 		return
@@ -2347,7 +2376,21 @@ UserInputService.InputEnded:Connect(function(input: InputObject)
 	if input.UserInputType == CombatConfig.BlockInputType then
 		stopBlocking()
 	elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
-		if isHeavyCharging then
+		local wasCameraDrag = localPlayer:GetAttribute("IsLmbCameraDragging") == true
+			or (Vector2.new(input.Position.X, input.Position.Y) - pendingLmbPressPos).Magnitude >= LMB_CLICK_DRAG_LIMIT
+		local queuedSlot = pendingLmbAttackSlot
+		pendingLmbAttackSlot = nil
+
+		if wasCameraDrag then
+			cancelHeavyCharge(true)
+			return
+		end
+
+		if queuedSlot == 1 and activeHotbarSlot == 1 then
+			tryAttack("Light")
+		elseif queuedSlot == 3 and activeHotbarSlot == 3 then
+			tryThrowShuriken()
+		elseif isHeavyCharging then
 			releaseHeavyCharge()
 		elseif heavyHoldPending then
 			heavyHoldPending = false
@@ -2358,13 +2401,24 @@ UserInputService.InputEnded:Connect(function(input: InputObject)
 	end
 end)
 
+localPlayer:GetAttributeChangedSignal("IsLmbCameraDragging"):Connect(function()
+	if localPlayer:GetAttribute("IsLmbCameraDragging") == true then
+		pendingLmbAttackSlot = nil
+		if heavyHoldPending or isHeavyCharging then
+			cancelHeavyCharge(true)
+		end
+	end
+end)
+
 UserInputService.WindowFocusReleased:Connect(function()
+	pendingLmbAttackSlot = nil
 	cancelHeavyCharge(true)
 	stopBlocking()
 end)
 
 localPlayer:GetAttributeChangedSignal("IsMenuOpen"):Connect(function()
 	if isMenuOpen() then
+		pendingLmbAttackSlot = nil
 		stopBlocking()
 		cancelHeavyCharge(true)
 	end
@@ -2461,6 +2515,7 @@ local function bindRemotes()
 				local targetModel = (typeof(targetRoot) == "Instance" and targetRoot:IsA("BasePart")) and targetRoot.Parent or nil
 				if hitPos then
 					spawnGuardBreakVfx(hitPos)
+					VfxKitRegistry.SpawnKit("GuardBreakBurst", CFrame.new(hitPos), 1.0)
 					spawnGroundDustRing(hitPos, targetModel)
 					if (os.clock() - lastHeavyReleaseAt) <= 0.55 or (currentRootPart and (currentRootPart.Position - hitPos).Magnitude <= 18) then
 						localPlayer:SetAttribute("HitstopUntil", os.clock() + 0.055)
@@ -2489,6 +2544,9 @@ local function bindRemotes()
 				playSfx("ShurikenHit")
 				if typeof(hitPos) == "Vector3" then
 					spawnShurikenHitVfx(hitPos, typeof(hitNormal) == "Vector3" and hitNormal or Vector3.new(0, 1, 0), hitHumanoid)
+					if hitHumanoid then
+						VfxKitRegistry.SpawnKit("HitSpark", CFrame.new(hitPos), 0.75)
+					end
 				end
 			elseif vfxType == "ShurikenTargetHit" then
 				local hitPos = typeof(arg1) == "Vector3" and arg1 or nil
@@ -2508,6 +2566,7 @@ local function bindRemotes()
 				local targetModel = (typeof(targetRoot) == "Instance" and targetRoot:IsA("BasePart")) and targetRoot.Parent or nil
 				if hitPos then
 					spawnPerfectGuardVfx(hitPos, targetModel)
+					VfxKitRegistry.SpawnKit("PerfectGuardFlash", CFrame.new(hitPos), 0.9)
 				end
 			elseif vfxType == "ShadowCloneTrigger" then
 				local oldCFrame = arg1
@@ -2515,6 +2574,7 @@ local function bindRemotes()
 				local targetPlayer = (typeof(arg3) == "Instance" and arg3:IsA("Player")) and arg3 or nil
 				if typeof(oldCFrame) == "CFrame" and typeof(newCFrame) == "CFrame" then
 					playShadowCloneTriggerVfx(oldCFrame, newCFrame, targetPlayer)
+					VfxKitRegistry.SpawnKit("ClonePoof", oldCFrame, 1.0)
 				end
 			elseif vfxType == "DummyCounterTelegraph" then
 				local dummyRoot = arg1

@@ -18,7 +18,10 @@ Protótipo de movimentação estilo Naruto, sistema de **Chakra & Stamina**, HUD
 - **`C` (segurar)**: **Concentrar Chakra** (regeneração rápida com aura azul)
 - **`F`**: ligar/desligar **Controle de Chakra nos Pés** (Parede/Água)
 - **`V`**: alternar **Câmera Over-the-Shoulder**
-- **`H`**: ocultar/mostrar o guia rápido de controles na tela
+- **`I`**: abrir Inventário, Status, Equipamentos e Loadout
+- **`P`**: abrir Menu de Pausa
+- **`Tab` / `Botão do Meio`**: ativar Lock-on
+- **`E`**: interagir com Dummies, Sensei e objetos próximos
 
 ## Áreas do Mapa de Teste (`Workspace/MapaTeste`)
 
@@ -27,6 +30,13 @@ Protótipo de movimentação estilo Naruto, sistema de **Chakra & Stamina**, HUD
 - **Sul (`ArenaEscalada`)**: Torre de escalada (26 studs), corredor de paredes paralelas para `Wall Jump`, pilares progressivos para `Ledge Vault` e árvores gigantes com plataformas nos galhos
 - **Leste (`Elevacoes`)**: Platôs, rampas e degraus de pedra
 - **Oeste (`DetalhesBosque`)**: Bosque com tronco caído, árvores e pedras
+
+## Sistemas RPG disponíveis
+
+- Perfil persistente com nível máximo 300, XP, Ryō, atributos e maestria.
+- Promoção ao Genin, especializações iniciais e exame de afinidade elemental.
+- Inventário persistente com equipamentos, requisitos, consumíveis e bônus reais de atributos.
+- Inimigos moldados, loot visual, missão Rank D e zonas seguras da Aldeia.
 
 ## Regerar o `.rbxlx`
 

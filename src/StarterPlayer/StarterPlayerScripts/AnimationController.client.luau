@@ -10,14 +10,13 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AnimationStateMachine = require(Shared:WaitForChild("AnimationStateMachine"))
+local Trove = require(Shared:WaitForChild("Trove"))
 
 local localPlayer = Players.LocalPlayer
 
 local activeCharacter: Model? = nil
 local activeMachine: AnimationStateMachine.AnimationStateMachine? = nil
-local steppedConn: RBXScriptConnection? = nil
-local diedConn: RBXScriptConnection? = nil
-local handSealConn: RBXScriptConnection? = nil
+local characterTrove = Trove.new()
 local lastHandSealTrigger: any = localPlayer:GetAttribute("HandSealTrigger")
 local lastDebugInfo: string? = nil
 local lastDebugActiveState: string? = nil
@@ -54,6 +53,7 @@ local function readStateSnapshot(now: number): AnimationStateMachine.AnimationSt
 		chargeChakraStart = readNumberAttr("ChargeChakraStart"),
 		isAttacking = readBoolAttr("IsAttacking"),
 		activeAttackHitIndex = readNumberAttr("ActiveAttackHitIndex"),
+		activeAttackMode = readStringAttr("ActiveAttackMode"),
 		activeAttackStart = readNumberAttr("ActiveAttackStart"),
 		activeAttackDuration = readNumberAttr("ActiveAttackDuration"),
 		isHeavyCharging = readBoolAttr("IsHeavyCharging"),
@@ -70,22 +70,8 @@ local function readStateSnapshot(now: number): AnimationStateMachine.AnimationSt
 end
 
 local function teardownCurrent()
-	if steppedConn then
-		steppedConn:Disconnect()
-		steppedConn = nil
-	end
-	if diedConn then
-		diedConn:Disconnect()
-		diedConn = nil
-	end
-	if handSealConn then
-		handSealConn:Disconnect()
-		handSealConn = nil
-	end
-	if activeMachine then
-		activeMachine:Destroy()
-		activeMachine = nil
-	end
+	characterTrove:Clean()
+	activeMachine = nil
 	lastDebugInfo = nil
 	lastDebugActiveState = nil
 	activeCharacter = nil
@@ -95,6 +81,7 @@ local function setupCharacter(character: Model)
 	teardownCurrent()
 
 	local machine = AnimationStateMachine.new(character)
+	characterTrove:Add(machine)
 	activeCharacter = character
 	activeMachine = machine
 	lastHandSealTrigger = localPlayer:GetAttribute("HandSealTrigger")
@@ -105,14 +92,14 @@ local function setupCharacter(character: Model)
 	end
 
 	if humanoid and humanoid:IsA("Humanoid") then
-		diedConn = humanoid.Died:Connect(function()
+		characterTrove:Connect(humanoid.Died, function()
 			if activeMachine == machine then
 				teardownCurrent()
 			end
 		end)
 	end
 
-	handSealConn = localPlayer:GetAttributeChangedSignal("HandSealTrigger"):Connect(function()
+	characterTrove:Connect(localPlayer:GetAttributeChangedSignal("HandSealTrigger"), function()
 		local trigger = localPlayer:GetAttribute("HandSealTrigger")
 		if trigger ~= lastHandSealTrigger then
 			lastHandSealTrigger = trigger
@@ -127,7 +114,7 @@ local function setupCharacter(character: Model)
 
 	local preSim: RBXScriptSignal? = (RunService :: any).PreSimulation
 	if preSim then
-		steppedConn = preSim:Connect(function(dt: number)
+		characterTrove:Connect(preSim, function(dt: number)
 			if activeMachine ~= machine then
 				return
 			end
@@ -135,7 +122,7 @@ local function setupCharacter(character: Model)
 			publishDebugState(machine)
 		end)
 	else
-		steppedConn = RunService.Stepped:Connect(function(_time: number, dt: number)
+		characterTrove:Connect(RunService.Stepped, function(_time: number, dt: number)
 			if activeMachine ~= machine then
 				return
 			end

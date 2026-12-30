@@ -1122,6 +1122,319 @@ def build_pagoda_lookout(x: float = 112.0, y_base: float = 10.0, z: float = 12.0
     return xml_model("MirantePagode", parts)
 
 
+def build_giant_shinobi_tree(
+    name: str,
+    x: float,
+    z: float,
+    trunk_h: float,
+    trunk_w: float,
+    branch_specs: list[tuple[float, float, float, float]],
+    rng: random.Random,
+) -> str:
+    """
+    Árvore gigante navegável (Etapa G):
+    - Tronco largo e liso (CanCollide=True) ideal para WallRun vertical
+    - Galhos largos horizontais (CanCollide=True) para JumpCharge e saltos entre galhos
+    - Copa frondosa elevada (CanCollide=False) para silhueta rica sem travar câmera
+    branch_specs: lista de (altura_y, yaw_graus, comprimento, largura)
+    """
+    bark = (88, 60, 38)
+    bark_dark = (72, 48, 30)
+    leaf_colors = [(40, 102, 46), (48, 118, 52), (34, 88, 42)]
+
+    parts: list[str] = [
+        xml_part(
+            f"TroncoGigante_{name}",
+            size=(trunk_w, trunk_h, trunk_w),
+            pos=(x, trunk_h * 0.5, z),
+            color=bark,
+            material=MAT_WOOD,
+        ),
+        # Raízes largas na base para ancoragem visual
+        xml_part(
+            f"RaizBase_{name}",
+            size=(trunk_w + 3.2, 3.0, trunk_w + 3.2),
+            pos=(x, 1.5, z),
+            color=bark_dark,
+            material=MAT_WOOD,
+        ),
+    ]
+
+    for idx, (by, yaw_deg, length, width) in enumerate(branch_specs, start=1):
+        rad = math.radians(yaw_deg)
+        dx = math.sin(rad)
+        dz = math.cos(rad)
+        cx = x + dx * (trunk_w * 0.45 + length * 0.5)
+        cz = z + dz * (trunk_w * 0.45 + length * 0.5)
+        parts.append(
+            xml_part(
+                f"Galho_{name}_{idx}",
+                size=(width, 1.8, length),
+                pos=(cx, by, cz),
+                rot=(0.0, yaw_deg, 0.0),
+                color=bark,
+                material=MAT_WOOD,
+                can_collide=True,
+            )
+        )
+        # Folhagem decorativa acima da ponta do galho (sem colisão)
+        tip_x = x + dx * (trunk_w * 0.45 + length * 0.85)
+        tip_z = z + dz * (trunk_w * 0.45 + length * 0.85)
+        parts.append(
+            xml_part(
+                f"FolhaGalho_{name}_{idx}",
+                size=(width * 2.2, 6.0, width * 2.2),
+                pos=(tip_x, by + 5.2, tip_z),
+                color=rng.choice(leaf_colors),
+                material=MAT_GRASS,
+                shape=SHAPE_BALL,
+                can_collide=False,
+            )
+        )
+
+    # Copa principal no topo da árvore (CanCollide=False)
+    canopy_r = trunk_w * 3.6
+    parts.extend([
+        xml_part(
+            f"CopaCentro_{name}",
+            size=(canopy_r, canopy_r * 0.65, canopy_r),
+            pos=(x, trunk_h + canopy_r * 0.18, z),
+            color=leaf_colors[0],
+            material=MAT_GRASS,
+            shape=SHAPE_BALL,
+            can_collide=False,
+        ),
+        xml_part(
+            f"CopaNorte_{name}",
+            size=(canopy_r * 0.72, canopy_r * 0.52, canopy_r * 0.72),
+            pos=(x + canopy_r * 0.28, trunk_h + canopy_r * 0.05, z - canopy_r * 0.24),
+            color=leaf_colors[1],
+            material=MAT_GRASS,
+            shape=SHAPE_BALL,
+            can_collide=False,
+        ),
+        xml_part(
+            f"CopaSul_{name}",
+            size=(canopy_r * 0.7, canopy_r * 0.5, canopy_r * 0.7),
+            pos=(x - canopy_r * 0.28, trunk_h + canopy_r * 0.06, z + canopy_r * 0.22),
+            color=leaf_colors[2],
+            material=MAT_GRASS,
+            shape=SHAPE_BALL,
+            can_collide=False,
+        ),
+    ])
+
+    return xml_model(name, parts)
+
+
+def build_open_world_expansion(rng: random.Random) -> tuple[list[str], list[str], list[str], list[str], list[str]]:
+    """Constrói a Etapa G: terrenos extras, Floresta Densa, Bosque Gigante, Desfiladeiro e Clareira Sul."""
+    extra_ground: list[str] = [
+        # Terreno Oeste (Floresta da Folha)
+        xml_part("TerrenoFlorestaOeste", (220, 4, 320), (-270, -2, 0), (74, 132, 62), MAT_GRASS),
+        # Terreno Noroeste (Bosque das Árvores Gigantes)
+        xml_part("TerrenoBosqueNoroeste", (380, 4, 200), (-190, -2, -260), (62, 118, 56), MAT_GRASS),
+        # Terreno Leste (Desfiladeiro das Pedras)
+        xml_part("TerrenoDesfiladeiroLeste", (220, 4, 320), (270, -2, 0), (118, 110, 88), MAT_SLATE),
+        # Terreno Sul (Clareira dos Renegados)
+        xml_part("TerrenoClareiraSul", (360, 4, 200), (0, -2, 260), (88, 120, 68), MAT_GRASS),
+        # Trilhas principais conectando Konoha às 4 regiões
+        xml_part("TrilhaFlorestaOeste", (210, 0.22, 11), (-195, 0.11, -6), (186, 162, 122), MAT_SAND),
+        xml_part("TrilhaBosqueNorte", (11, 0.22, 190), (-210, 0.11, -108), (182, 158, 118), MAT_SAND),
+        xml_part("TrilhaDesfiladeiroLeste", (140, 0.22, 10), (195, 0.11, 12), (172, 152, 118), MAT_SAND),
+        xml_part("TrilhaClareiraSul", (11, 0.22, 150), (0, 0.11, 185), (176, 154, 116), MAT_SAND),
+    ]
+
+    # 1. Floresta da Folha (Oeste: X = -125..-325, Z = -105..105)
+    floresta_items: list[str] = []
+    floresta_trees = [
+        (-132, -42, 50, 7.5, [(16, 110, 22, 6.2), (28, -35, 24, 6.0), (38, 165, 20, 5.5)]),
+        (-138, 34, 48, 7.2, [(15, 20, 22, 6.0), (26, -120, 24, 5.8), (36, 75, 20, 5.5)]),
+        (-178, -68, 54, 8.0, [(18, 145, 24, 6.4), (30, 35, 24, 6.0), (42, -95, 22, 5.6)]),
+        (-182, 18, 52, 7.8, [(16, -60, 24, 6.2), (28, 125, 26, 6.0), (40, 15, 20, 5.6)]),
+        (-186, 82, 48, 7.4, [(16, 175, 22, 6.0), (28, -45, 22, 5.8)]),
+        (-228, -38, 56, 8.4, [(18, 80, 26, 6.6), (30, -110, 26, 6.2), (42, 10, 22, 5.8)]),
+        (-234, 52, 54, 8.0, [(18, -25, 24, 6.4), (30, 150, 24, 6.0), (40, -145, 20, 5.6)]),
+        (-280, -76, 58, 8.6, [(18, 120, 26, 6.6), (32, -30, 24, 6.2), (44, 210, 22, 5.8)]),
+        (-286, 14, 56, 8.4, [(18, 50, 26, 6.4), (30, -135, 24, 6.2), (42, 165, 22, 5.8)]),
+        (-292, 86, 52, 7.8, [(16, -15, 24, 6.0), (28, 105, 22, 5.8)]),
+    ]
+    for idx, (tx, tz, th, tw, branches) in enumerate(floresta_trees, start=1):
+        floresta_items.append(build_giant_shinobi_tree(f"ArvoreFloresta_{idx}", tx, tz, th, tw, branches, rng))
+
+    # Galhos-ponte ligando copas na Floresta da Folha para corrida aérea contínua
+    floresta_items.extend([
+        xml_part("GalhoPonte_Floresta_1", (6.2, 1.6, 38), (-158, 22, -12), (88, 60, 38), MAT_WOOD, rot=(0, 38, 0)),
+        xml_part("GalhoPonte_Floresta_2", (6.2, 1.6, 42), (-206, 26, -10), (88, 60, 38), MAT_WOOD, rot=(0, -52, 0)),
+        xml_part("GalhoPonte_Floresta_3", (6.4, 1.6, 40), (-258, 28, -14), (88, 60, 38), MAT_WOOD, rot=(0, 44, 0)),
+        build_konoha_lantern("LanternaFloresta_1", -122, 0.0, -13),
+        build_konoha_lantern("LanternaFloresta_2", -196, 0.0, 2),
+        build_konoha_lantern("LanternaFloresta_3", -262, 0.0, -13),
+    ])
+
+    # 2. Bosque das Árvores Gigantes (Norte-Oeste: X = -125..-325, Z = -155..-295)
+    bosque_items: list[str] = []
+    bosque_trees = [
+        (-152, -176, 62, 9.2, [(18, -75, 26, 6.8), (32, 95, 28, 6.6), (46, 10, 24, 6.2)]),
+        (-216, -172, 66, 9.6, [(20, 140, 28, 7.0), (34, -40, 28, 6.6), (48, 55, 24, 6.2)]),
+        (-284, -184, 64, 9.4, [(18, 65, 26, 6.8), (34, -120, 28, 6.6), (46, 175, 24, 6.2)]),
+        (-168, -248, 64, 9.4, [(20, 15, 28, 6.8), (34, -145, 26, 6.4), (48, 115, 24, 6.0)]),
+        (-242, -254, 68, 10.0, [(20, -25, 30, 7.2), (36, 130, 28, 6.8), (50, -110, 26, 6.4)]),
+        (-306, -248, 62, 9.0, [(18, 85, 26, 6.6), (34, -65, 26, 6.4), (46, 15, 22, 6.0)]),
+    ]
+    for idx, (tx, tz, th, tw, branches) in enumerate(bosque_trees, start=1):
+        bosque_items.append(build_giant_shinobi_tree(f"ArvoreColossal_{idx}", tx, tz, th, tw, branches, rng))
+
+    bosque_items.extend([
+        xml_part("GalhoPonte_Bosque_1", (7.0, 1.8, 46), (-184, 32, -174), (82, 56, 36), MAT_WOOD, rot=(0, 88, 0)),
+        xml_part("GalhoPonte_Bosque_2", (7.0, 1.8, 48), (-250, 34, -178), (82, 56, 36), MAT_WOOD, rot=(0, 80, 0)),
+        xml_part("GalhoPonte_Bosque_3", (7.0, 1.8, 52), (-230, 36, -214), (82, 56, 36), MAT_WOOD, rot=(0, 18, 0)),
+        build_pagoda_lookout(-242.0, 36.8, -254.0),
+    ])
+
+    # 3. Desfiladeiro das Pedras (Leste: X = 165..345, Z = -95..115)
+    desfiladeiro_items: list[str] = [
+        xml_part("FalesiaLeste_1", (28, 34, 46), (218, 17, -64), (112, 102, 92), MAT_SLATE),
+        xml_part("FalesiaLeste_2", (32, 42, 52), (294, 21, -24), (104, 94, 86), MAT_SLATE),
+        xml_part("FalesiaLeste_3", (30, 36, 48), (284, 18, 66), (112, 102, 92), MAT_SLATE),
+        xml_part("PlatoDesfiladeiro_1", (26, 14, 26), (186, 7, 42), (124, 114, 100), MAT_COBBLESTONE),
+        xml_part("PlatoDesfiladeiro_2", (28, 22, 28), (238, 11, 64), (118, 108, 96), MAT_COBBLESTONE),
+        xml_part("PonteDesfiladeiro", (8.0, 1.4, 34), (212, 14.5, 52), (126, 90, 56), MAT_WOOD_PLANKS, rot=(0, 62, 0)),
+        build_konoha_lantern("LanternaDesfiladeiro_1", 174, 0.0, 6),
+        build_konoha_lantern("LanternaDesfiladeiro_2", 248, 0.0, 18),
+    ]
+
+    # 4. Clareira dos Renegados (Sul: X = -120..120, Z = 170..330)
+    clareira_items: list[str] = [
+        xml_part("ArenaRuinasBase", (0.35, 58, 58), (0, 0.18, 240), (102, 98, 94), MAT_COBBLESTONE, rot=(0, 0, 90), shape=SHAPE_CYLINDER),
+        xml_part("ColunaRuina_1", (5.5, 18, 5.5), (-34, 9, 214), (118, 114, 108), MAT_SLATE),
+        xml_part("ColunaRuina_2", (5.5, 14, 5.5), (34, 7, 214), (118, 114, 108), MAT_SLATE),
+        xml_part("ColunaRuina_3", (5.5, 22, 5.5), (-38, 11, 268), (118, 114, 108), MAT_SLATE),
+        xml_part("ColunaRuina_4", (5.5, 16, 5.5), (38, 8, 268), (118, 114, 108), MAT_SLATE),
+        xml_part("MuroRuinaSul", (48, 10, 4.2), (0, 5, 294), (98, 94, 90), MAT_COBBLESTONE),
+        xml_part("FogueiraPedra", (4.5, 1.0, 4.5), (0, 0.5, 240), (88, 84, 82), MAT_SLATE, shape=SHAPE_CYLINDER, rot=(0, 0, 90)),
+        xml_part("FogueiraBrasa", (2.4, 1.4, 2.4), (0, 1.2, 240), (255, 118, 38), MAT_NEON, shape=SHAPE_BALL, can_collide=False),
+        build_giant_shinobi_tree("ArvoreFronteira_1", -88, 232, 52, 8.0, [(16, 75, 24, 6.2), (30, -45, 22, 5.8)], rng),
+        build_giant_shinobi_tree("ArvoreFronteira_2", 88, 236, 54, 8.2, [(18, -80, 24, 6.2), (32, 45, 22, 5.8)], rng),
+    ]
+
+    return extra_ground, floresta_items, bosque_items, desfiladeiro_items, clareira_items
+
+
+def build_market_stall(name: str, x: float, z: float, yaw: float, awning_color: tuple[int, int, int]) -> str:
+    """Banca comercial shinobi coberta para lojistas em Konoha / Suna."""
+    wood = (126, 86, 52)
+    wood_dark = (88, 58, 36)
+    parts = [
+        xml_part(f"{name}_Balcao", (8.0, 2.8, 3.0), (x, 1.4, z), wood, MAT_WOOD_PLANKS, rot=(0, yaw, 0)),
+        xml_part(f"{name}_PilarL", (0.6, 7.2, 0.6), (x - 3.6, 3.6, z - 1.2), wood_dark, MAT_WOOD),
+        xml_part(f"{name}_PilarR", (0.6, 7.2, 0.6), (x + 3.6, 3.6, z - 1.2), wood_dark, MAT_WOOD),
+        xml_part(f"{name}_PilarBL", (0.6, 7.2, 0.6), (x - 3.6, 3.6, z + 1.2), wood_dark, MAT_WOOD),
+        xml_part(f"{name}_PilarBR", (0.6, 7.2, 0.6), (x + 3.6, 3.6, z + 1.2), wood_dark, MAT_WOOD),
+        xml_part(f"{name}_Toldo", (9.2, 0.8, 5.4), (x, 7.4, z), awning_color, MAT_FABRIC, rot=(8, yaw, 0)),
+        xml_part(f"{name}_Lanterna", (0.9, 1.2, 0.9), (x + 3.6, 6.2, z + 1.4), (255, 192, 86), MAT_NEON, shape=SHAPE_BALL, can_collide=False),
+    ]
+    return xml_model(name, parts)
+
+
+def build_monument_statue(name: str, x: float, z: float, yaw: float, accent_color: tuple[int, int, int]) -> str:
+    """Estátua monumental de pedra do Vale do Fim (Hashirama / Madara)."""
+    stone = (124, 126, 132)
+    stone_dark = (94, 96, 102)
+    parts = [
+        xml_part(f"{name}_Pedestal", (18, 12, 18), (x, 6, z), stone_dark, MAT_SLATE),
+        xml_part(f"{name}_Pernas", (12, 18, 10), (x, 21, z), stone, MAT_SLATE, rot=(0, yaw, 0)),
+        xml_part(f"{name}_Torso", (15, 22, 10), (x, 41, z), stone, MAT_SLATE, rot=(0, yaw, 0)),
+        xml_part(f"{name}_Ombreira", (18, 5, 12), (x, 51, z), stone_dark, MAT_SLATE, rot=(0, yaw, 0)),
+        xml_part(f"{name}_Cabeca", (9, 9, 9), (x, 58, z), stone, MAT_SLATE, rot=(0, yaw, 0)),
+        xml_part(f"{name}_SeloMao", (5, 10, 5), (x, 44, z + (7 if yaw == 0 else -7)), accent_color, MAT_SLATE, rot=(0, yaw, 0)),
+    ]
+    return xml_model(name, parts)
+
+
+def build_naruto_instances(rng: random.Random) -> tuple[list[str], list[str], list[str], list[str]]:
+    """
+    Constrói detalhamento extra da Vila da Folha + 3 Instâncias Icônicas de Naruto
+    separadas espacialmente (StreamingEnabled):
+    - Instância Vale do Fim (X = -560, Z = -20)
+    - Instância Aldeia da Areia / Sunagakure (X = 560, Z = -20)
+    - Instância Floresta da Morte / Torre Central & Ponte Tenchi (X = 0, Z = -520)
+    """
+    konoha_details: list[str] = [
+        # Avenida comercial de Konoha (Loja de Armas da Tenten + Posto de Missões + Posto de Viagem)
+        build_market_stall("LojaArmasTenten", 16.0, -20.0, 0.0, (168, 42, 48)),
+        build_market_stall("PostoMissoesKakashi", -32.0, -18.0, 0.0, (48, 104, 136)),
+        build_market_stall("PostoViagemPortao", -58.0, -19.0, 0.0, (52, 118, 78)),
+        build_sakura_tree("SakuraComercial_1", 24.0, -12.0, 1.05, 20.0),
+        build_sakura_tree("SakuraComercial_2", -24.0, -24.0, 1.1, 145.0),
+        build_konoha_lantern("LanternaComercial_1", 10.0, 0.0, -14.0),
+        build_konoha_lantern("LanternaComercial_2", -24.0, 0.0, -12.0),
+        build_konoha_lantern("LanternaComercial_3", -52.0, 0.0, -12.0),
+    ]
+
+    # 1. INSTÂNCIA — VALE DO FIM (X = -560, Z = -20)
+    vale_items: list[str] = [
+        xml_part("TerrenoValeDoFim", (230, 4, 230), (-560, -2, -20), (88, 96, 86), MAT_SLATE),
+        # Grande Lago navegável com WaterWalk
+        xml_part("AguaValeDoFim", (150, 1.6, 150), (-575, 0.85, -20), (42, 158, 214), MAT_SMOOTH_PLASTIC, can_collide=False, transparency=0.25),
+        # Plataforma de chegada/embarque do Barqueiro
+        xml_part("CaisValeDoFim", (34, 2.2, 44), (-496, 1.1, -20), (132, 96, 62), MAT_WOOD_PLANKS),
+        # Penhasco e Cachoeira Monumental no fundo Oeste
+        xml_part("FalesiaValeFundo", (28, 74, 190), (-654, 37, -20), (96, 98, 104), MAT_SLATE),
+        xml_part("CachoeiraValeDoFim", (6, 70, 56), (-638, 35, -20), (92, 208, 246), MAT_NEON, can_collide=False, transparency=0.22),
+        # As Duas Estátuas Monumentais (frente a frente sobre a cachoeira)
+        build_monument_statue("EstatuaHashirama", -622.0, -72.0, 0.0, (132, 134, 140)),
+        build_monument_statue("EstatuaMadara", -622.0, 32.0, 180.0, (118, 114, 124)),
+        # Ilhas de pedra para combate no meio do lago
+        xml_part("IlhaValeCentro", (26, 2.6, 26), (-575, 1.3, -20), (118, 120, 126), MAT_COBBLESTONE, shape=SHAPE_CYLINDER, rot=(0, 0, 90)),
+        build_konoha_lantern("LanternaVale_1", -490, 2.2, -36),
+        build_konoha_lantern("LanternaVale_2", -490, 2.2, -4),
+    ]
+
+    # 2. INSTÂNCIA — ALDEIA DA AREIA / SUNAGAKURE (X = 560, Z = -20)
+    sand_col = (218, 184, 116)
+    sandstone = (196, 158, 98)
+    suna_items: list[str] = [
+        xml_part("TerrenoDesertoSuna", (230, 4, 230), (560, -2, -20), sand_col, MAT_SAND),
+        # Muralha circular / paredões de arenito
+        xml_part("MuralhaSunaNorte", (190, 22, 10), (560, 11, -126), sandstone, MAT_CONCRETE),
+        xml_part("MuralhaSunaSul", (190, 22, 10), (560, 11, 86), sandstone, MAT_CONCRETE),
+        xml_part("MuralhaSunaLeste", (10, 22, 210), (664, 11, -20), sandstone, MAT_CONCRETE),
+        # Cúpulas residenciais estilo Sunagakure
+        xml_part("CupulaSuna_1", (26, 22, 26), (546, 11, -82), sandstone, MAT_CONCRETE, shape=SHAPE_BALL),
+        xml_part("CupulaSuna_2", (32, 26, 32), (618, 13, -72), (186, 148, 92), MAT_CONCRETE, shape=SHAPE_BALL),
+        xml_part("CupulaSuna_3", (28, 24, 28), (618, 12, 42), sandstone, MAT_CONCRETE, shape=SHAPE_BALL),
+        xml_part("TorreKazekage", (22, 34, 22), (636, 17, -20), (176, 138, 86), MAT_CONCRETE),
+        # Oásis do Deserto + Mercado do Mercador Nômade
+        xml_part("AguaOasisSuna", (34, 1.0, 28), (542, 0.5, 34), (48, 178, 216), MAT_SMOOTH_PLASTIC, can_collide=False, transparency=0.25),
+        build_market_stall("MercadoSuna", 518.0, -4.0, 0.0, (196, 116, 48)),
+        build_konoha_lantern("LanternaSuna_1", 502, 0.0, -34),
+        build_konoha_lantern("LanternaSuna_2", 502, 0.0, -6),
+    ]
+
+    # 3. INSTÂNCIA — FLORESTA DA MORTE / TORRE CENTRAL & PONTE TENCHI (X = 0, Z = -520)
+    floresta_morte_items: list[str] = [
+        xml_part("TerrenoFlorestaMorte", (240, 4, 240), (0, -2, -520), (54, 102, 52), MAT_GRASS),
+        # Grande Ponte Tenchi na entrada Sul da instância
+        xml_part("PonteTenchiBase", (14, 1.6, 56), (0, 2.2, -430), (124, 86, 52), MAT_WOOD_PLANKS),
+        xml_part("PonteTenchiBordaL", (1.2, 3.2, 56), (-6.8, 3.8, -430), (88, 58, 36), MAT_WOOD),
+        xml_part("PonteTenchiBordaR", (1.2, 3.2, 56), (6.8, 3.8, -430), (88, 58, 36), MAT_WOOD),
+        # Torre Central do Exame Chūnin (escalável)
+        xml_part("TorreCentralBase", (34, 26, 34), (0, 13, -530), (112, 108, 102), MAT_CONCRETE),
+        xml_part("TorreCentralMeio", (26, 22, 26), (0, 36, -530), (124, 118, 110), MAT_CONCRETE),
+        xml_part("TorreCentralTelhado", (34, 4, 34), (0, 49, -530), (62, 92, 66), MAT_SLATE),
+        # Árvores gigantes cercando a Torre Central
+        build_giant_shinobi_tree("ArvoreMorte_1", -76, -482, 58, 9.0, [(18, 70, 26, 6.4), (34, -40, 24, 6.0)], rng),
+        build_giant_shinobi_tree("ArvoreMorte_2", 76, -482, 60, 9.2, [(18, -70, 26, 6.4), (34, 40, 24, 6.0)], rng),
+        build_giant_shinobi_tree("ArvoreMorte_3", -82, -578, 62, 9.4, [(20, 120, 26, 6.4), (36, 15, 24, 6.0)], rng),
+        build_giant_shinobi_tree("ArvoreMorte_4", 82, -578, 62, 9.4, [(20, -120, 26, 6.4), (36, -15, 24, 6.0)], rng),
+        build_konoha_lantern("LanternaMorte_1", -10, 0.0, -456),
+        build_konoha_lantern("LanternaMorte_2", 10, 0.0, -456),
+    ]
+
+    return konoha_details, vale_items, suna_items, floresta_morte_items
+
+
 def build_map_items() -> list[str]:
     rng = random.Random(42)
 
@@ -1684,6 +1997,16 @@ def build_map_items() -> list[str]:
         for i, (x, yb, z, sx, sy, sz, yaw) in enumerate(rock_spots)
     ]
 
+    # 7B. Etapa G — Expansão do Mundo Aberto (Floresta Densa, Bosque Gigante, Desfiladeiro e Clareira Sul)
+    extra_ground, floresta_densa_items, bosque_gigante_items, desfiladeiro_items, clareira_renegados_items = (
+        build_open_world_expansion(rng)
+    )
+    ground_parts.extend(extra_ground)
+
+    # 7C. Detalhamento extra de Konoha + 3 Instâncias Icônicas de Naruto (Vale do Fim, Sunagakure, Floresta da Morte)
+    konoha_market_items, vale_do_fim_items, suna_items, floresta_morte_items = build_naruto_instances(rng)
+    vila_konoha_items.extend(konoha_market_items)
+
     # 8. SpawnLocation na clareira central
     spawn = xml_part(
         "SpawnInicial",
@@ -1713,6 +2036,13 @@ def build_map_items() -> list[str]:
                 xml_folder("DetalhesBosque", west_props),
                 xml_folder("Arvores", trees),
                 xml_folder("Pedras", rocks),
+                xml_folder("FlorestaDensa", floresta_densa_items),
+                xml_folder("BosqueArvoresGigantes", bosque_gigante_items),
+                xml_folder("DesfiladeiroPedras", desfiladeiro_items),
+                xml_folder("ClareiraRenegados", clareira_renegados_items),
+                xml_folder("Instancia_ValeDoFim", vale_do_fim_items),
+                xml_folder("Instancia_AldeiaDaAreia", suna_items),
+                xml_folder("Instancia_FlorestaDaMorte", floresta_morte_items),
             ],
         ),
     ]
@@ -1794,6 +2124,31 @@ def build_rbxlx() -> str:
         server_scripts.append(
             xml_script("Script", "JutsuServer", jutsu_server_path)
         )
+    g2_server_path = SRC / "ServerScriptService" / "G2Server.server.luau"
+    if g2_server_path.exists():
+        server_scripts.append(
+            xml_script("Script", "G2Server", g2_server_path)
+        )
+    world_env_server_path = SRC / "ServerScriptService" / "WorldEnvironmentServer.server.luau"
+    if world_env_server_path.exists():
+        server_scripts.append(
+            xml_script("Script", "WorldEnvironmentServer", world_env_server_path)
+        )
+    social_server_path = SRC / "ServerScriptService" / "SocialSystemsServer.server.luau"
+    if social_server_path.exists():
+        server_scripts.append(
+            xml_script("Script", "SocialSystemsServer", social_server_path)
+        )
+    endgame_server_path = SRC / "ServerScriptService" / "ProgressionEndgameServer.server.luau"
+    if endgame_server_path.exists():
+        server_scripts.append(
+            xml_script("Script", "ProgressionEndgameServer", endgame_server_path)
+        )
+    world_npcs_server_path = SRC / "ServerScriptService" / "WorldNpcsServer.server.luau"
+    if world_npcs_server_path.exists():
+        server_scripts.append(
+            xml_script("Script", "WorldNpcsServer", world_npcs_server_path)
+        )
     server_scripts_xml = "\n\t\t".join(server_scripts)
 
     starter_player_scripts = [
@@ -1856,6 +2211,36 @@ def build_rbxlx() -> str:
         starter_player_scripts.append(
             xml_script("LocalScript", "JutsuController", jutsu_controller_path)
         )
+    g2_mission_ui_path = SRC / "StarterPlayer" / "StarterPlayerScripts" / "G2MissionUI.client.luau"
+    if g2_mission_ui_path.exists():
+        starter_player_scripts.append(
+            xml_script("LocalScript", "G2MissionUI", g2_mission_ui_path)
+        )
+    world_env_client_path = SRC / "StarterPlayer" / "StarterPlayerScripts" / "WorldEnvironmentController.client.luau"
+    if world_env_client_path.exists():
+        starter_player_scripts.append(
+            xml_script("LocalScript", "WorldEnvironmentController", world_env_client_path)
+        )
+    world_map_ui_path = SRC / "StarterPlayer" / "StarterPlayerScripts" / "WorldMapUI.client.luau"
+    if world_map_ui_path.exists():
+        starter_player_scripts.append(
+            xml_script("LocalScript", "WorldMapUI", world_map_ui_path)
+        )
+    endgame_ui_path = SRC / "StarterPlayer" / "StarterPlayerScripts" / "EndgameSocialUI.client.luau"
+    if endgame_ui_path.exists():
+        starter_player_scripts.append(
+            xml_script("LocalScript", "EndgameSocialUI", endgame_ui_path)
+        )
+    world_npc_ui_path = SRC / "StarterPlayer" / "StarterPlayerScripts" / "WorldNpcUI.client.luau"
+    if world_npc_ui_path.exists():
+        starter_player_scripts.append(
+            xml_script("LocalScript", "WorldNpcUI", world_npc_ui_path)
+        )
+    bgm_client_path = SRC / "StarterPlayer" / "StarterPlayerScripts" / "BgmController.client.luau"
+    if bgm_client_path.exists():
+        starter_player_scripts.append(
+            xml_script("LocalScript", "BgmController", bgm_client_path)
+        )
     starter_player_scripts_xml = "\n\t\t\t".join(starter_player_scripts)
 
     return f"""<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
@@ -1866,6 +2251,11 @@ def build_rbxlx() -> str:
 		<Properties>
 			<string name="Name">Workspace</string>
 			<float name="Gravity">196.2</float>
+			<bool name="StreamingEnabled">true</bool>
+			<int name="StreamingMinRadius">128</int>
+			<int name="StreamingTargetRadius">384</int>
+			<token name="StreamingIntegrityMode">1</token>
+			<token name="StreamOutBehavior">2</token>
 		</Properties>
 		{workspace_children}
 	</Item>

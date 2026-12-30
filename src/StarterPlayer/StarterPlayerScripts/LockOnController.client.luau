@@ -317,6 +317,10 @@ local function findBestTarget(): (Model?, Humanoid?, BasePart?)
 		collectModel(tagged)
 	end
 
+	for _, tagged in CollectionService:GetTagged("G2Enemy") do
+		collectModel(tagged)
+	end
+
 	local mapaTeste = Workspace:FindFirstChild("MapaTeste")
 	local dummyFolder = mapaTeste and mapaTeste:FindFirstChild("BonecosTreino")
 	if dummyFolder then

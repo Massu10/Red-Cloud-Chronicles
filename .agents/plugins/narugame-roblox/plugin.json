@@ -1,0 +1,11 @@
+{
+  "name": "narugame-roblox",
+  "displayName": "Red Cloud Chronicles Studio",
+  "version": "2.0.0",
+  "description": "Equipe de 7 agentes especialistas, skills e roteamento econômico de modelos para desenvolver Red Cloud Chronicles (jogo mundo aberto de Naruto no Roblox, foco 100% PC).",
+  "suggestedPrompts": [
+    "Iniciar Etapa A: Máquina de Estados de Animação + consumo passivo de Chakra no F",
+    "Iniciar Etapa B: Defesa no Mouse 2 (RMB), Perfect Guard e Clone Automático com 2 cargas",
+    "Auditar os scripts Luau atuais para performance, animações e segurança cliente-servidor"
+  ]
+}

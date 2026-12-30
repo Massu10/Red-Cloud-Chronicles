@@ -1,0 +1,10 @@
+# Segredos locais (Open Cloud API Key)
+.env
+*.env.local
+
+# Cache Python / OS / Roblox Studio locks
+__pycache__/
+*.pyc
+*.lock
+.DS_Store
+Thumbs.db
